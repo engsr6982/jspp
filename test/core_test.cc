@@ -324,6 +324,6 @@ TEST_CASE("Local<T> via Engine::evalScript - operator== and clear") {
     auto n2 = engine->evalScript(String::newString("10"));
 
     REQUIRE(n1 == n2.asValue());
-    n1.clear();
+    n1.reset();
     REQUIRE_FALSE(n1.isNumber());
 }

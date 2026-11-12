@@ -84,7 +84,7 @@ Local<Proxy> Local<Value>::asProxy() const {
     throw Exception("cannot convert to Proxy");
 }
 
-void Local<Value>::clear() { val.Clear(); }
+void Local<Value>::reset() { val.Clear(); }
 
 
 #define IMPL_SPECIALIZATION_LOCAL(VALUE)                                                                               \

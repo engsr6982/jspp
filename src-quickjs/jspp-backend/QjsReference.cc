@@ -82,7 +82,7 @@ Local<Proxy> Local<Value>::asProxy() const {
     throw Exception("cannot convert to Proxy");
 }
 
-void Local<Value>::clear() {
+void Local<Value>::reset() {
     if (!JS_IsUninitialized(val)) {
         qjs_backend::QjsHelper::freeValue(val);
         val = JS_UNDEFINED;

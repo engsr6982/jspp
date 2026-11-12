@@ -113,7 +113,7 @@ Local<Proxy> Local<Value>::asProxy() const {
     throw Exception("cannot convert to Proxy");
 }
 
-void Local<Value>::clear() {
+void Local<Value>::reset() {
     // TODO: implement this
 }
 

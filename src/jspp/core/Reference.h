@@ -102,7 +102,7 @@ public:
         requires concepts::WrapType<T>
     [[nodiscard]] Local<T> as() const;
 
-    void clear();
+    void reset(); // Clear the current handle
 };
 
 template <>
@@ -229,7 +229,7 @@ public:
 
     void push(Local<Value> const& value);
 
-    void clear();
+    void clear(); // remove all elements
 
     Local<Value> operator[](size_t index) const;
 };
