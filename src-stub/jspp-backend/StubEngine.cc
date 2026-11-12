@@ -77,6 +77,7 @@ void Engine::registerModule(ModuleMeta const& meta) {
         throw std::logic_error("Module already registered: " + meta.name_);
     }
     registeredModule_.emplace(meta.name_, &meta);
+    indexModuleClasses(meta); // enable type-based lazy class binding
 }
 
 Local<Value> Engine::performRegisterClass(ClassMeta const& meta) {
@@ -120,6 +121,8 @@ Local<Value> Engine::performRegisterClass(ClassMeta const& meta) {
         engine->instanceClassMapping.emplace(meta.typeId_, &meta);
     }
     engine->registeredClasses_.emplace(meta.name_, &meta);
+    // Retire the module index entry: bound classes resolve through instanceClassMapping
+    engine->unboundModuleClasses.erase(meta.typeId_);
     // Please cache the class constructor here
 
     // Return the constructor after attaching the class to globalThis

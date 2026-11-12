@@ -749,4 +749,131 @@ TEST_CASE_METHOD(
 }
 
 
+// ============================================================================
+// Lazy class binding: objects delivered by the host into an engine that never
+// imported the module owning their class must still convert as themselves.
+// ============================================================================
+
+struct LazyBindEvent {
+    int value{0};
+};
+
+static auto const kLazyBindEventMeta =
+    binding::defClass<LazyBindEvent>("LazyBindEvent").ctor(nullptr).prop("value", &LazyBindEvent::value).build();
+static auto const kLazyBindModuleMeta = binding::defModule("lazy_bind_mod").export_class(kLazyBindEventMeta).build();
+
+TEST_CASE_METHOD(
+    BugTestFixture,
+    "Bug: native object of a module-registered (never imported) class converts via lazy binding",
+    "[bugs]"
+) {
+    EngineScope lock{*engine};
+
+    engine->registerModule(kLazyBindModuleMeta); // registered, NOT imported, NOT registerClass'd
+
+    auto receiveFn =
+        engine->evalScript(String::newString("(function (ev) { globalThis.__lazyResult = ev.value; })")).asFunction();
+
+    LazyBindEvent ev{42};
+    // Without lazy binding this throws: Class not registered: struct LazyBindEvent
+    REQUIRE_NOTHROW(
+        receiveFn.call(engine->globalThis(), {binding::toJs(ev, binding::ReturnValuePolicy::kReference, {})})
+    );
+    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyResult")).asNumber().getInt32() == 42);
+}
+
+struct LazyBindBase {
+    virtual ~LazyBindBase() = default;
+    virtual int kind() const { return 1; }
+};
+struct LazyBindDerived : LazyBindBase {
+    int kind() const override { return 2; }
+    int extra{7};
+};
+
+static auto const kLazyBindBaseMeta =
+    binding::defClass<LazyBindBase>("LazyBindBase").ctor<>().method("kind", &LazyBindBase::kind).build();
+static auto const kLazyBindDerivedMeta = binding::defClass<LazyBindDerived>("LazyBindDerived")
+                                      .inherit<LazyBindBase>(kLazyBindBaseMeta)
+                                      .ctor<>()
+                                      .prop("extra", &LazyBindDerived::extra)
+                                      .build();
+static auto const kLazyBindDerivedModuleMeta =
+    binding::defModule("lazy_bind_derived_mod").export_class(kLazyBindDerivedMeta).build();
+
+TEST_CASE_METHOD(
+    BugTestFixture,
+    "Bug: polymorphic object of an unbound derived class lazily binds the full derived type (no base downgrade)",
+    "[bugs]"
+) {
+    EngineScope lock{*engine};
+
+    engine->registerClass(kLazyBindBaseMeta); // base is bound, the derived class is not
+    engine->registerModule(kLazyBindDerivedModuleMeta);
+
+    auto receiveFn = engine->evalScript(String::newString(
+        "(function (ev) { globalThis.__lazyKind = ev.kind(); globalThis.__lazyExtra = ev.extra; })"
+    )).asFunction();
+
+    LazyBindDerived d;
+    LazyBindBase&  base = d;
+    // Without lazy binding the conversion falls back to the bound base class,
+    // and ev.extra is undefined on the wrapped object
+    REQUIRE_NOTHROW(
+        receiveFn.call(engine->globalThis(), {binding::toJs(base, binding::ReturnValuePolicy::kReference, {})})
+    );
+    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyKind")).asNumber().getInt32() == 2);
+    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyExtra")).asNumber().getInt32() == 7);
+}
+
+TEST_CASE_METHOD(
+    BugTestFixture,
+    "Bug: lazy auto-bind followed by module import must not double-register the class",
+    "[bugs]"
+) {
+    EngineScope lock{*engine};
+
+    engine->registerModule(kLazyBindModuleMeta);
+    REQUIRE(engine->ensureClassBound(typeid(LazyBindEvent)) != nullptr);
+
+    // Importing the module afterwards must skip already-bound classes
+    REQUIRE_NOTHROW(engine->evalModule(String::newString(
+        "import * as m from 'lazy_bind_mod';\nglobalThis.__lazyCtor = m.LazyBindEvent;\n"
+    )));
+
+    auto ctor = engine->globalThis().get(String::newString("__lazyCtor"));
+    REQUIRE(ctor.isFunction());
+}
+
+static auto const kLazyBindStaticMeta = binding::defClass<void>("LazyBindStatic")
+                                            .func("ping", []() { return 1; })
+                                            .build();
+static auto const kLazyBindStaticModuleMeta =
+    binding::defModule("lazy_bind_static_mod").export_class(kLazyBindStaticMeta).build();
+
+TEST_CASE_METHOD(
+    BugTestFixture,
+    "Bug: static (no-constructor) class from a registered module is never instance-bound by ensureClassBound and imports cleanly",
+    "[bugs]"
+) {
+    EngineScope lock{*engine};
+
+    engine->registerModule(kLazyBindStaticModuleMeta);
+
+    // Static classes are not instance-convertible: never bound on demand
+    REQUIRE(engine->ensureClassBound(typeid(void)) == nullptr);
+
+    // The import path binds static classes normally
+    REQUIRE_NOTHROW(engine->evalModule(String::newString(
+        "import * as m from 'lazy_bind_static_mod';\nglobalThis.__lazyStatic = m.LazyBindStatic;\n"
+    )));
+    auto staticObj = engine->globalThis().get(String::newString("__lazyStatic"));
+    REQUIRE(staticObj.isObject());
+    REQUIRE(staticObj.asObject().get(String::newString("ping")).asFunction().call({}, {}).asNumber().getInt32() == 1);
+
+    // Binding a static class does not put it into the instance-class mapping
+    REQUIRE(engine->ensureClassBound(typeid(void)) == nullptr);
+}
+
+
 } // namespace

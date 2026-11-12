@@ -1137,6 +1137,7 @@ void Engine::registerModule(ModuleMeta const& meta) {
         throw std::logic_error("Module already registered: " + meta.name_);
     }
     registeredModule_.emplace(meta.name_, &meta);
+    indexModuleClasses(meta); // enable type-based lazy class binding
 }
 
 void qjs_backend::QjsEngine::NativeClassFinalizer(JSRuntime*, JSValueConst value) {
@@ -1189,6 +1190,8 @@ Local<Value> Engine::performRegisterClass(ClassMeta const& meta) {
         setToStringTag(object, meta.name_);
         engine->registeredClasses_.emplace(meta.name_, &meta);
         engine->staticClassObject_.emplace(&meta, qjs_backend::QjsHelper::getDupLocal(object, engine->context_));
+        // Retire the module index entry: bound classes resolve through their registries
+        engine->unboundModuleClasses.erase(meta.typeId_);
         return object;
     }
 
@@ -1255,6 +1258,8 @@ Local<Value> Engine::performRegisterClass(ClassMeta const& meta) {
             qjs_backend::QjsHelper::getDupLocal(prototype, context_)
         }
     );
+    // Retire the module index entry: bound classes resolve through instanceClassMapping
+    engine->unboundModuleClasses.erase(meta.typeId_);
     return ctor;
 }
 

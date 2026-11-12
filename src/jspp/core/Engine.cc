@@ -128,6 +128,39 @@ ModuleMeta const* Engine::getModuleMeta(std::string const& name) const {
     return iter->second;
 }
 
+void Engine::indexModuleClasses(ModuleMeta const& meta) {
+    for (auto* c : meta.classes_) {
+        // First export wins if the same class is exported by multiple modules
+        unboundModuleClasses.emplace(c->typeId_, c);
+    }
+}
+
+ClassMeta const* Engine::ensureClassBound(std::type_index typeId) {
+    // Fast path: already bound in this engine
+    if (auto* bound = getClassMeta(typeId)) {
+        return bound;
+    }
+
+    auto iter = unboundModuleClasses.find(typeId);
+    if (iter == unboundModuleClasses.end()) {
+        return nullptr;
+    }
+    auto* meta = iter->second;
+
+    if (!meta->hasConstructor()) {
+        // Static classes are not instance-convertible
+        return nullptr;
+    }
+
+    // performRegisterClass requires the base class to be bound first
+    if (meta->base_ != nullptr) {
+        ensureClassBound(meta->base_->typeId_);
+    }
+
+    performRegisterClass(*meta);
+    return getClassMeta(typeId);
+}
+
 void Engine::initClassTrampoline(InstancePayload const* payload, Local<Object> thiz) {
     if (auto trampoline = payload->getHolder().get_trampoline()) {
         auto weak           = TrackedWeak<Object>::create(std::move(thiz));

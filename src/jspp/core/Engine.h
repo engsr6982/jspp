@@ -127,6 +127,19 @@ public:
     [[nodiscard]] EnumMeta const*   getEnumMeta(std::string const& name) const;
     [[nodiscard]] ModuleMeta const* getModuleMeta(std::string const& name) const;
 
+    /**
+     * Ensure the instance-class definition for `typeId` is bound into this engine: resolve
+     * it from the modules registered into this engine, bind the base class chain first,
+     * then bind the class itself via performRegisterClass.
+     * @return the bound class meta, or nullptr if no registered module exports this type
+     *         or the definition is a static class
+     * @throw the same errors as performRegisterClass if the class graph is inconsistent
+     *        (e.g. the base class definition is not registered in any module)
+     * @note Module metas must outlive the engine, same contract as registerModule.
+     *       Repeated calls on an already-bound class return without re-registering.
+     */
+    [[nodiscard]] ClassMeta const* ensureClassBound(std::type_index typeId);
+
     Local<Object> newInstance(ClassMeta const& meta, std::unique_ptr<NativeInstance>&& instance);
 
     /**
@@ -146,6 +159,9 @@ private:
 
     void addTrackedHandle(ITrackedHandle* handle);
     void removeTrackedHandle(ITrackedHandle* handle);
+
+    /** Index class definitions of a registered module for type-based lazy binding */
+    void indexModuleClasses(ModuleMeta const& meta);
 
     friend BackendEngineImpl;
 
@@ -174,6 +190,10 @@ private:
     std::unordered_map<std::string, ModuleMeta const*> registeredModule_{}; // lazy load
 
     std::unordered_map<std::type_index, ClassMeta const*> instanceClassMapping;
+
+    /** type -> definition of module classes not yet bound into this engine;
+        entries are retired on binding, so this stays disjoint from instanceClassMapping */
+    std::unordered_map<std::type_index, ClassMeta const*> unboundModuleClasses;
 };
 
 

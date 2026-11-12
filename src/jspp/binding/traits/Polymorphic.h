@@ -61,15 +61,18 @@ ResolvedCastSource resolveCastSource(T* value) {
     const void* dynamicPtr = traits::PolymorphicTypeHook<traits::RawType_t<T>>::get(value, dynamicType);
 
     // 2. Try to resolve dynamic type (Downcast)
+    // ensureClassBound lazily binds class definitions carried by registered modules,
+    // so objects delivered by the host convert correctly even when their module
+    // was never imported in this engine.
     if (dynamicType && dynamicPtr) {
-        if (auto* meta = engine.getClassMeta(std::type_index(*dynamicType))) {
+        if (auto* meta = engine.ensureClassBound(std::type_index(*dynamicType))) {
             return {dynamicPtr, meta, true}; // Perfectly hit subclass
         }
     }
 
     // 3. Fallback to static type (Original)
     std::type_index staticIdx(typeid(T));
-    auto*           staticMeta = engine.getClassMeta(staticIdx);
+    auto*           staticMeta = engine.ensureClassBound(staticIdx);
     if (!staticMeta) [[unlikely]] {
         throw std::logic_error("Class not registered: " + std::string(staticIdx.name()));
     }

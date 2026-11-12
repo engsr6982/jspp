@@ -812,6 +812,7 @@ void Engine::registerModule(ModuleMeta const& meta) {
         throw std::logic_error("Module already registered: " + meta.name_);
     }
     registeredModule_.emplace(meta.name_, &meta);
+    indexModuleClasses(meta); // enable type-based lazy class binding
 }
 
 Local<Value> Engine::performRegisterClass(ClassMeta const& meta) {
@@ -862,6 +863,8 @@ Local<Value> Engine::performRegisterClass(ClassMeta const& meta) {
         }
         engine->instanceClassMapping.emplace(meta.typeId_, &meta);
     }
+    // Retire the module index entry: bound classes resolve through instanceClassMapping
+    engine->unboundModuleClasses.erase(meta.typeId_);
     engine->registeredClasses_.emplace(meta.name_, &meta);
     classConstructors_.emplace(&meta, v8::Global<v8::FunctionTemplate>{isolate_, ctor});
 
