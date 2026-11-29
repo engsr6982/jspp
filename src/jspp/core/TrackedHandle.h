@@ -1,6 +1,8 @@
 #pragma once
 #include "Reference.h"
 
+#include <functional>
+
 namespace jspp {
 
 class Engine;
@@ -15,12 +17,21 @@ class ITrackedHandle {
 public:
     virtual ~ITrackedHandle();
 
-    // 引擎死亡时的回调
+    // Called when the engine dies. Implementations must not touch the engine
+    // runtime: move the JS values into the engine's deferred queue via
+    // deferOwnRelease, otherwise the finalizer cascade re-enters this handle
     virtual void onEngineDestroy() = 0;
+
+    // Engine currently associated with this handle; nullptr after the engine
+    // destruction flow clears it
+    [[nodiscard]] Engine* getEngine() const;
 
 protected:
     void track(Engine* engine);
     void untrack();
+    // Defers the release of this handle's JS values to the engine destruction
+    // queue, keeping this object alive during the callback
+    void deferOwnRelease(std::function<void()>&& fn);
 };
 
 
@@ -36,7 +47,11 @@ public:
         }
     }
 
-    void onEngineDestroy() override { global_.reset(); }
+    void onEngineDestroy() override {
+        // Global/Weak are move-only; wrap them in a shared_ptr to form a
+        // copyable closure
+        deferOwnRelease([g = std::make_shared<Global<T>>(std::move(global_))] { g->reset(); });
+    }
 
     [[nodiscard]] Global<T>& global() { return global_; }
 
@@ -57,7 +72,11 @@ public:
         }
     }
 
-    void onEngineDestroy() override { weak_.reset(); }
+    void onEngineDestroy() override {
+        // Global/Weak are move-only; wrap them in a shared_ptr to form a
+        // copyable closure
+        deferOwnRelease([w = std::make_shared<Weak<T>>(std::move(weak_))] { w->reset(); });
+    }
 
     [[nodiscard]] Weak<T>& weak() { return weak_; }
 

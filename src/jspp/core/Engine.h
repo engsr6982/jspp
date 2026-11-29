@@ -3,8 +3,10 @@
 #include "jspp/Macro.h"
 
 #include <filesystem>
+#include <functional>
 #include <typeindex>
 #include <unordered_map>
+#include <vector>
 
 #include "jspp-backend/traits/TraitEngine.h"
 
@@ -160,6 +162,12 @@ private:
     void addTrackedHandle(ITrackedHandle* handle);
     void removeTrackedHandle(ITrackedHandle* handle);
 
+    // Stashes JS values pending release during engine destruction; they are
+    // released together inside a live EngineScope. Releasing them directly in
+    // the callback could cascade-destroy the handle the callback is currently
+    // processing, so they are queued and run later.
+    void deferHandleRelease(std::function<void()>&& fn);
+
     /** Index class definitions of a registered module for type-based lazy binding */
     void indexModuleClasses(ModuleMeta const& meta);
 
@@ -184,6 +192,10 @@ private:
     bool isDestroying_{false};
 
     ITrackedHandle* trackedHead_{nullptr};
+
+    // Handle-release callbacks stashed during engine destruction, executed in
+    // a live scope after the tracked-handle loop
+    std::vector<std::function<void()>> deferredHandleReleases_;
 
     std::unordered_map<std::string, ClassMeta const*>  registeredClasses_;
     std::unordered_map<std::string, EnumMeta const*>   registeredEnums_;

@@ -32,7 +32,19 @@ Engine::~Engine() {
             trackedHead_            = current->next_;
             if (trackedHead_) trackedHead_->prev_ = nullptr;
             current->prev_ = current->next_ = nullptr;
+            // The callback moves the JS value release into the deferred queue
+            // without touching the runtime; the engine pointer is cleared
+            // afterwards so a later destruction skips untrack on null
             current->onEngineDestroy();
+            current->engine_ = nullptr;
+        }
+
+        // Run the deferred releases inside the live EngineScope: the JS values
+        // are freed here, and any cascaded handle destruction skips untrack
+        // against the already-cleared engine pointer
+        auto deferred = std::move(deferredHandleReleases_);
+        for (auto& fn : deferred) {
+            fn();
         }
 
         registeredClasses_.clear();
@@ -163,8 +175,7 @@ ClassMeta const* Engine::ensureClassBound(std::type_index typeId) {
 
 void Engine::initClassTrampoline(InstancePayload const* payload, Local<Object> thiz) {
     if (auto trampoline = payload->getHolder().get_trampoline()) {
-        auto weak           = TrackedWeak<Object>::create(std::move(thiz));
-        trampoline->engine_ = payload->engine_;
+        auto weak = TrackedWeak<Object>::create(std::move(thiz));
         trampoline->object_ = std::move(weak);
     }
 }
@@ -181,6 +192,8 @@ void Engine::removeTrackedHandle(ITrackedHandle* handle) {
     if (handle == trackedHead_) trackedHead_ = handle->next_;
     handle->prev_ = handle->next_ = nullptr;
 }
+
+void Engine::deferHandleRelease(std::function<void()>&& fn) { deferredHandleReleases_.push_back(std::move(fn)); }
 
 
 } // namespace jspp

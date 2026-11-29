@@ -8,7 +8,8 @@
 namespace jspp {
 
 Local<Value> enable_trampoline::getOverride(Local<String> const& methodName) const {
-    if (!object_ || !engine_ || object_->weak().isEmpty()) {
+    auto* engine = object_ ? object_->getEngine() : nullptr;
+    if (engine == nullptr || object_->weak().isEmpty()) {
         return {};
     }
     auto This = object_->weak().get();
@@ -17,12 +18,12 @@ Local<Value> enable_trampoline::getOverride(Local<String> const& methodName) con
     if (overrideFunc.isFunction()) {
         auto func = overrideFunc.asFunction();
 
-        auto ctx = engine_->context();
-        auto tag = engine_->nativeFunctionTag_.Get(engine_->isolate_);
+        auto ctx = engine->context();
+        auto tag = engine->nativeFunctionTag_.Get(engine->isolate_);
 
         auto v8Func = ValueHelper::unwrap(func);
         if (v8Func->HasPrivate(ctx, tag).FromMaybe(false)) {
-            return {}; // method 具有 nativeFunctionTag_，说明是原生方法，JS 未进行重写
+            return {}; // the method carries nativeFunctionTag_: a native method, not overridden by the script
         }
         return func;
     }

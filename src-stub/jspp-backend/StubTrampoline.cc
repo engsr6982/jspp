@@ -9,7 +9,8 @@
 namespace jspp {
 
 Local<Value> enable_trampoline::getOverride(Local<String> const& methodName) const {
-    if (!object_ || !engine_ || object_->weak().isEmpty()) {
+    auto* engine = object_ ? object_->getEngine() : nullptr;
+    if (engine == nullptr || object_->weak().isEmpty()) {
         return {};
     }
     auto This = object_->weak().get();

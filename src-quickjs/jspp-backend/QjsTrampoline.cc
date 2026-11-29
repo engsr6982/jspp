@@ -11,7 +11,8 @@
 namespace jspp {
 
 Local<Value> enable_trampoline::getOverride(Local<String> const& methodName) const {
-    if (!object_ || !engine_ || object_->weak().isEmpty()) {
+    auto* engine = object_ ? object_->getEngine() : nullptr;
+    if (engine == nullptr || object_->weak().isEmpty()) {
         return {};
     }
     auto This = object_->weak().get();
@@ -20,7 +21,7 @@ Local<Value> enable_trampoline::getOverride(Local<String> const& methodName) con
     if (overrideFunc.isFunction()) {
         auto func = overrideFunc.asFunction();
         auto code =
-            JS_HasProperty(engine_->context_, qjs_backend::QjsHelper::peekValue(func), engine_->nativeFunctionTag_);
+            JS_HasProperty(engine->context_, qjs_backend::QjsHelper::peekValue(func), engine->nativeFunctionTag_);
         qjs_backend::QjsHelper::rethrowException(code);
         if (code == 1) {
             return {}; // has native function tag

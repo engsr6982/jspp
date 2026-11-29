@@ -93,8 +93,17 @@ public:
 
     void* release_ownership() override {
         if constexpr (traits::is_unique_ptr_v<Holder>) {
+            // For a trampoline-carried instance, upgrade the script handle to
+            // a strong reference on the ownership transfer to keep the script
+            // implementation alive. Fetch the trampoline before the release:
+            // get_raw_ptr is null afterwards.
+            auto* trampoline = get_trampoline();
             // Explicitly discard const, with the outer TypeConverter responsible for safety checks
-            return const_cast<void*>(static_cast<const void*>(value_.release()));
+            void* raw = const_cast<void*>(static_cast<const void*>(value_.release()));
+            if (trampoline != nullptr) {
+                trampoline->pinScript();
+            }
+            return raw;
         } else {
             return nullptr; // shared_ptr or raw_ptr is not allowed to release ownership
         }
