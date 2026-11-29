@@ -1,4 +1,5 @@
 #include "catch2/catch_test_macros.hpp"
+#include "child_process_test_util.h"
 #include "jspp/Jspp.h"
 #include "jspp/binding/MetaBuilder.h"
 #include "jspp/binding/BindingUtils.h"
@@ -11,19 +12,6 @@
 #include "jspp/core/ValueHelper.h"
 
 #include <chrono>
-#ifdef _WIN32
-#include <process.h>
-
-JSPP_WARNING_GUARD_BEGIN
-#include <windows.h>
-JSPP_WARNING_GUARD_END
-#elif defined(__APPLE__)
-#include <mach-o/dyld.h>
-#else
-#include <unistd.h>
-#endif
-#include <cstdlib>
-#include <filesystem>
 #include <string>
 #include <thread>
 
@@ -128,57 +116,6 @@ void runFullGc(jspp::Engine& engine, int attempts = 12) {
         engine.gc();
         std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }
-}
-
-std::string selfExePath() {
-    // Resolve the current executable independent of the working directory and
-    // the build layout (single/multi-config generators, with/without the
-    // .exe suffix).
-#if defined(_WIN32)
-    char buffer[MAX_PATH];
-    if (GetModuleFileNameA(nullptr, buffer, MAX_PATH) > 0) {
-        return buffer;
-    }
-#elif defined(__APPLE__)
-    uint32_t    size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    std::string buffer(size, '\0');
-    if (_NSGetExecutablePath(buffer.data(), &size) == 0) {
-        // The buffer holds a C string including the terminating NUL; build
-        // from c_str() so the embedded NUL does not stay inside the string
-        // (it would truncate any later shell command built from the path).
-        return std::string(buffer.c_str());
-    }
-#else
-    char buffer[4096];
-    auto len = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-    if (len > 0) {
-        buffer[len] = '\0';
-        return buffer;
-    }
-#endif
-    // Fallback for platforms without the APIs above.
-    for (auto const* rel : {"bin/jspp_test.exe", "../bin/jspp_test.exe", "./jspp_test.exe"}) {
-        if (std::filesystem::exists(rel)) {
-            return std::filesystem::absolute(rel).string();
-        }
-    }
-    return {};
-}
-
-bool interopChildMode() {
-#ifdef _WIN32
-    char* buf = nullptr;
-    size_t len = 0;
-    if (_dupenv_s(&buf, &len, "JSPP_INTEROP_CHILD") == 0 && buf != nullptr) {
-        bool enabled = (len > 1); // "1" including the terminator
-        free(buf);
-        return enabled;
-    }
-    return false;
-#else
-    return std::getenv("JSPP_INTEROP_CHILD") != nullptr;
-#endif
 }
 
 } // namespace
@@ -349,7 +286,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: invalid receivers are rej
 TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: foreign receiver trio") {
     using namespace jspp;
 
-    if (!interopChildMode()) {
+    if (!jspp_test::inChildProcess()) {
         SUCCEED("runs only in the dedicated child process");
         return;
     }
@@ -406,28 +343,9 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: foreign receiver trio") {
 }
 
 TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: fatal-prone receiver cases run in a child process") {
-    // Runs "foreign receiver trio" in a dedicated child process (marked with
-    // JSPP_INTEROP_CHILD): a regression there can abort the process, which
-    // must not take down the whole suite.
-    auto exe = selfExePath();
-    REQUIRE_FALSE(exe.empty());
-    // An embedded NUL would silently truncate the shell command built below.
-    REQUIRE(exe.find('\0') == std::string::npos);
-
-#ifdef _WIN32
-    _putenv("JSPP_INTEROP_CHILD=1");
-    // _spawnl does not quote arguments itself: quote the filter so the child
-    // receives it as a single argv entry.
-    auto code = _spawnl(_P_WAIT, exe.c_str(), exe.c_str(), "\"NativeInterop: foreign receiver trio\"", nullptr);
-    _putenv("JSPP_INTEROP_CHILD=");
-#else
-    setenv("JSPP_INTEROP_CHILD", "1", 1);
-    // Single quotes: neither the path nor the filter contains characters that
-    // need escaping inside them.
-    auto command = "'" + exe + "' 'NativeInterop: foreign receiver trio'";
-    auto code    = std::system(command.c_str());
-    unsetenv("JSPP_INTEROP_CHILD");
-#endif
+    // Runs "foreign receiver trio" in a dedicated child process: a regression
+    // there can abort the process, which must not take down the whole suite.
+    auto code = jspp_test::spawnSelfChild("NativeInterop: foreign receiver trio");
     REQUIRE(code == 0);
 }
 

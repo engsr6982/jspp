@@ -43,6 +43,7 @@
 //    carries the scenario, the parent spawns it and asserts a clean exit.
 
 #include "catch2/catch_test_macros.hpp"
+#include "child_process_test_util.h"
 #include "jspp/Jspp.h"
 #include "jspp/binding/BindingUtils.h"
 #include "jspp/binding/MetaBuilder.h"
@@ -56,25 +57,11 @@
 #include "jspp/core/Value.h"
 
 #include <chrono>
-#include <cstdlib>
-#include <filesystem>
 #include <string>
 #include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#ifdef _WIN32
-#include <process.h>
-
-JSPP_WARNING_GUARD_BEGIN
-#include <windows.h>
-JSPP_WARNING_GUARD_END
-#elif defined(__APPLE__)
-#include <mach-o/dyld.h>
-#else
-#include <unistd.h>
-#endif
 
 #ifdef JSPP_BACKEND_V8
 #include "v8-object.h"
@@ -328,57 +315,6 @@ constexpr char const* kScriptSetup = R"(
     }
     globalThis.tickLog = [];
 )";
-
-std::string selfExePath() {
-    // Resolve the current executable independent of the working directory and
-    // the build layout (single/multi-config generators, with/without the
-    // .exe suffix).
-#if defined(_WIN32)
-    char buffer[MAX_PATH];
-    if (GetModuleFileNameA(nullptr, buffer, MAX_PATH) > 0) {
-        return buffer;
-    }
-#elif defined(__APPLE__)
-    uint32_t    size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    std::string buffer(size, '\0');
-    if (_NSGetExecutablePath(buffer.data(), &size) == 0) {
-        // The buffer holds a C string including the terminating NUL; build
-        // from c_str() so the embedded NUL does not stay inside the string
-        // (it would truncate any later shell command built from the path).
-        return std::string(buffer.c_str());
-    }
-#else
-    char buffer[4096];
-    auto len = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-    if (len > 0) {
-        buffer[len] = '\0';
-        return buffer;
-    }
-#endif
-    // Fallback for platforms without the APIs above.
-    for (auto const* rel : {"bin/jspp_test.exe", "../bin/jspp_test.exe", "./jspp_test.exe"}) {
-        if (std::filesystem::exists(rel)) {
-            return std::filesystem::absolute(rel).string();
-        }
-    }
-    return {};
-}
-
-bool interopChildMode() {
-#ifdef _WIN32
-    char*  buf = nullptr;
-    size_t len = 0;
-    if (_dupenv_s(&buf, &len, "JSPP_TRAMPOLINE_CHILD") == 0 && buf != nullptr) {
-        bool enabled = (len > 1); // "1" including the terminator
-        free(buf);
-        return enabled;
-    }
-    return false;
-#else
-    return std::getenv("JSPP_TRAMPOLINE_CHILD") != nullptr;
-#endif
-}
 
 } // namespace
 
@@ -641,30 +577,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: non-unique_ptr ho
 // ===========================================================================
 
 TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: missing implements rejects the transfer") {
-    auto exe = selfExePath();
-    REQUIRE_FALSE(exe.empty());
-    REQUIRE(exe.find('\0') == std::string::npos);
-
-#ifdef _WIN32
-    _putenv("JSPP_TRAMPOLINE_CHILD=1");
-    // _spawnl does not quote arguments itself: quote the filter so the child
-    // receives it as a single argv entry.
-    auto code = _spawnl(
-        _P_WAIT,
-        exe.c_str(),
-        exe.c_str(),
-        "\"TrampolineManager: child - missing implements rejects the transfer\"",
-        nullptr
-    );
-    _putenv("JSPP_TRAMPOLINE_CHILD=");
-#else
-    setenv("JSPP_TRAMPOLINE_CHILD", "1", 1);
-    // Single quotes: neither the path nor the filter contains characters that
-    // need escaping inside them.
-    auto command = "'" + exe + "' 'TrampolineManager: child - missing implements rejects the transfer'";
-    auto code    = std::system(command.c_str());
-    unsetenv("JSPP_TRAMPOLINE_CHILD");
-#endif
+    auto code = jspp_test::spawnSelfChild("TrampolineManager: child - missing implements rejects the transfer");
 
     // The rejection is reported and the engine teardown with an
     // untransferred, unreferenced trampoline completes cleanly.
@@ -674,7 +587,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: missing implement
 TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - missing implements rejects the transfer") {
     using namespace jspp;
 
-    if (!interopChildMode()) {
+    if (!jspp_test::inChildProcess()) {
         SUCCEED("runs only in the dedicated child process");
         return;
     }
@@ -1076,31 +989,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: manager-held inst
 // ===========================================================================
 
 TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-engine-destruction instance destruction") {
-    auto exe = selfExePath();
-    REQUIRE_FALSE(exe.empty());
-    // An embedded NUL would silently truncate the shell command built below.
-    REQUIRE(exe.find('\0') == std::string::npos);
-
-#ifdef _WIN32
-    _putenv("JSPP_TRAMPOLINE_CHILD=1");
-    // _spawnl does not quote arguments itself: quote the filter so the child
-    // receives it as a single argv entry.
-    auto code = _spawnl(
-        _P_WAIT,
-        exe.c_str(),
-        exe.c_str(),
-        "\"TrampolineManager: child - post-engine-destruction instance destruction\"",
-        nullptr
-    );
-    _putenv("JSPP_TRAMPOLINE_CHILD=");
-#else
-    setenv("JSPP_TRAMPOLINE_CHILD", "1", 1);
-    // Single quotes: neither the path nor the filter contains characters that
-    // need escaping inside them.
-    auto command = "'" + exe + "' 'TrampolineManager: child - post-engine-destruction instance destruction'";
-    auto code    = std::system(command.c_str());
-    unsetenv("JSPP_TRAMPOLINE_CHILD");
-#endif
+    auto code = jspp_test::spawnSelfChild("TrampolineManager: child - post-engine-destruction instance destruction");
 
     // The child survives the engine-invalidation paths (invalidated engine
     // pointers, safe post-destruction untrack) and exits cleanly.
@@ -1110,7 +999,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-engine-destr
 TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - post-engine-destruction instance destruction") {
     using namespace jspp;
 
-    if (!interopChildMode()) {
+    if (!jspp_test::inChildProcess()) {
         SUCCEED("runs only in the dedicated child process");
         return;
     }
@@ -1160,26 +1049,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - post-engi
 
 
 TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: virtual call after engine destruction") {
-    auto exe = selfExePath();
-    REQUIRE_FALSE(exe.empty());
-    REQUIRE(exe.find('\0') == std::string::npos);
-
-#ifdef _WIN32
-    _putenv("JSPP_TRAMPOLINE_CHILD=1");
-    auto code = _spawnl(
-        _P_WAIT,
-        exe.c_str(),
-        exe.c_str(),
-        "\"TrampolineManager: child - virtual call after engine destruction\"",
-        nullptr
-    );
-    _putenv("JSPP_TRAMPOLINE_CHILD=");
-#else
-    setenv("JSPP_TRAMPOLINE_CHILD", "1", 1);
-    auto command = "'" + exe + "' 'TrampolineManager: child - virtual call after engine destruction'";
-    auto code    = std::system(command.c_str());
-    unsetenv("JSPP_TRAMPOLINE_CHILD");
-#endif
+    auto code = jspp_test::spawnSelfChild("TrampolineManager: child - virtual call after engine destruction");
 
     // The dispatch is rejected without touching the dead engine (silent
     // no-op for the void pure virtual, exception for the non-void one).
@@ -1189,7 +1059,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: virtual call afte
 TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - virtual call after engine destruction") {
     using namespace jspp;
 
-    if (!interopChildMode()) {
+    if (!jspp_test::inChildProcess()) {
         SUCCEED("runs only in the dedicated child process");
         return;
     }
