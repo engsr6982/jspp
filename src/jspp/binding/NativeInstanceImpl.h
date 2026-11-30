@@ -135,11 +135,37 @@ public:
 
     std::unique_ptr<NativeInstance> clone() const override {
         if constexpr (std::is_copy_constructible_v<ElementType>) {
-            if (auto* raw = get_raw_ptr()) {
+            if (get_raw_ptr() != nullptr) {
+                // A downcast wrapper carries the dynamic class in meta_ while ElementType
+                // stays the static one, so the clone is rebuilt through the meta's clone
+                // constructor. The recorded address follows the new object either way.
+                std::type_index const elementKey(typeid(std::remove_cv_t<ElementType>));
+                if (meta_ != nullptr && meta_->typeId_ != elementKey) {
+                    auto const copyClone = meta_->instanceMeta_.copyCloneCtor_;
+                    if (!copyClone) [[unlikely]] {
+                        throw std::logic_error("Polymorphic type '" + meta_->name_ + "' is not copy constructible");
+                    }
+                    void* cloned = copyClone(most_derived_ptr_);
+                    void* base   = meta_->castTo(cloned, elementKey);
+                    if (!base) [[unlikely]] {
+                        if (auto dtor = meta_->instanceMeta_.cloneDestructor_) {
+                            dtor(cloned); // free the cloned object
+                        }
+                        throw std::logic_error("Failed to upcast cloned polymorphic object to base type");
+                    }
+                    return std::make_unique<PointerNativeInstance<ElementType, std::unique_ptr<ElementType>>>(
+                        meta_,
+                        std::unique_ptr<ElementType>(static_cast<ElementType*>(base)),
+                        cloned
+                    );
+                }
+
+                auto  copy        = std::make_unique<ElementType>(*get_raw_ptr());
+                auto* copyAddress = copy.get();
                 return std::make_unique<PointerNativeInstance<ElementType, std::unique_ptr<ElementType>>>(
                     meta_,
-                    std::make_unique<ElementType>(*raw),
-                    most_derived_ptr_
+                    std::move(copy),
+                    const_cast<void*>(static_cast<void const*>(copyAddress))
                 );
             }
         }
@@ -288,14 +314,18 @@ newNativeInstanceImpl(T&& value, ReturnValuePolicy policy, traits::detail::Resol
         // 引用类策略（kReference 系列）仍保留 const。
         using CopyElementT = std::remove_const_t<ElementType>;
 
-        // Helper creator, automatically deduces Holder type
-        auto createImpl = [&](auto&& holder) {
+        // The most-derived address of the source object.
+        auto* sourcePtr = const_cast<void*>(resolved.ptr);
+
+        // Helper creator, automatically deduces Holder type. mostDerivedPtr addresses the
+        // object the holder governs, which is sourcePtr except on the copy and move paths.
+        auto createImpl = [&](auto&& holder, void* mostDerivedPtr) {
             using HolderT      = std::decay_t<decltype(holder)>;
             using InstElementT = typename std::pointer_traits<HolderT>::element_type;
             return std::make_unique<PointerNativeInstance<InstElementT, HolderT>>(
                 resolved.meta,
                 std::forward<decltype(holder)>(holder),
-                const_cast<void*>(resolved.ptr)
+                mostDerivedPtr
             );
         };
 
@@ -311,14 +341,14 @@ newNativeInstanceImpl(T&& value, ReturnValuePolicy policy, traits::detail::Resol
             }
             using trait = traits::EnableSharedFromThisTraits<ElementType>;
             static_assert(!trait::declares_esft, "unique_ptr cannot be used with enable_shared_from_this");
-            return createImpl(std::forward<T>(value));
+            return createImpl(std::forward<T>(value), sourcePtr);
 
         } else if constexpr (traits::is_shared_ptr_v<BaseT>) {
             if (!value) {
                 return nullptr; // shared_ptr is null
             }
             assert_enable_shared_from_this<ElementType>();
-            return createImpl(std::forward<T>(value));
+            return createImpl(std::forward<T>(value), sourcePtr);
 
         } else { // raw pointer
             // Extract raw pointers for constructing Holder
@@ -355,11 +385,13 @@ newNativeInstanceImpl(T&& value, ReturnValuePolicy policy, traits::detail::Resol
                     }
                     ElementType* finalPtr = static_cast<ElementType*>(base);
                     // cloned 来自 copyCloneCtor（new T，可变），const_cast 安全
-                    return createImpl(std::unique_ptr<CopyElementT>(const_cast<CopyElementT*>(finalPtr)));
+                    return createImpl(std::unique_ptr<CopyElementT>(const_cast<CopyElementT*>(finalPtr)), cloned);
                 } else if constexpr (isInlineOptimizable_v<CopyElementT>) {
                     return std::make_unique<ValueNativeInstance<CopyElementT>>(resolved.meta, *rawPtr); // SOO
                 } else {
-                    return createImpl(std::make_unique<CopyElementT>(*rawPtr));
+                    auto  copy        = std::make_unique<CopyElementT>(*rawPtr);
+                    auto* copyAddress = copy.get();
+                    return createImpl(std::move(copy), static_cast<void*>(copyAddress));
                 }
 
             case ReturnValuePolicy::kMove:
@@ -380,7 +412,7 @@ newNativeInstanceImpl(T&& value, ReturnValuePolicy policy, traits::detail::Resol
                         throw std::logic_error("Failed to upcast cloned polymorphic object to base type");
                     }
                     ElementType* finalPtr = static_cast<ElementType*>(base);
-                    return createImpl(std::unique_ptr<CopyElementT>(const_cast<CopyElementT*>(finalPtr)));
+                    return createImpl(std::unique_ptr<CopyElementT>(const_cast<CopyElementT*>(finalPtr)), cloned);
                 }
                 // Non-polymorphic type
                 if constexpr (isInlineOptimizable_v<CopyElementT>) {
@@ -389,14 +421,16 @@ newNativeInstanceImpl(T&& value, ReturnValuePolicy policy, traits::detail::Resol
                         std::move(*rawPtr)
                     ); // SOO
                 } else if constexpr (std::is_move_constructible_v<CopyElementT>) {
-                    return createImpl(std::make_unique<CopyElementT>(std::move(*rawPtr)));
+                    auto  moved        = std::make_unique<CopyElementT>(std::move(*rawPtr));
+                    auto* movedAddress = moved.get();
+                    return createImpl(std::move(moved), static_cast<void*>(movedAddress));
                 } else {
                     [[unlikely]] throw std::logic_error("Object is not move constructible");
                 }
 
             case ReturnValuePolicy::kTakeOwnership:
                 if constexpr (std::is_pointer_v<BaseT>) {
-                    return createImpl(std::unique_ptr<ElementType>(value));
+                    return createImpl(std::unique_ptr<ElementType>(value), sourcePtr);
                 } else {
                     [[unlikely]] throw std::logic_error("Cannot take ownership of non-pointer");
                 }
@@ -407,7 +441,7 @@ newNativeInstanceImpl(T&& value, ReturnValuePolicy policy, traits::detail::Resol
             case ReturnValuePolicy::kReferenceInternalPersistent: {
                 // 瞬态作用域跟踪在 TypeConverter::toJs 中进行（需要 wrapper 引用以保活，
                 // 并需要 parent 信息以判定"从瞬态根可达"）
-                return createImpl(rawPtr);
+                return createImpl(rawPtr, sourcePtr);
             }
 
             default:
