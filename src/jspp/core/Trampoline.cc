@@ -21,19 +21,19 @@ Engine* enable_trampoline::getEngine() const {
 }
 
 void enable_trampoline::pinScript() {
-    if (pinned_ != nullptr || object_ == nullptr || object_->weak().isEmpty()) {
+    if (pinned_ != nullptr || object_ == nullptr || object_->handle().isEmpty()) {
         return;
     }
     // The call site sits inside a binding invocation: engine and scope are
     // both live.
-    pinned_ = TrackedGlobal<Object>::create(object_->weak().get());
+    pinned_ = TrackedGlobal<Object>::create(object_->handle().get());
 }
 
 Local<Value> enable_trampoline::getThis() const {
-    if (!object_ || object_->getEngine() == nullptr || object_->weak().isEmpty()) {
+    if (!object_ || object_->getEngine() == nullptr || object_->handle().isEmpty()) {
         return {};
     }
-    return object_->weak().get();
+    return object_->handle().get();
 }
 
 thread_local decltype(TrampolineGuard::gTrampolineStack) TrampolineGuard::gTrampolineStack = nullptr;

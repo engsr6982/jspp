@@ -860,7 +860,7 @@ std::function<R(Args...)> wrapScriptCallback(Local<Value> const& value) {
     return [keep = std::move(safeKeep), engine = &engine](Args&&... args) -> R {
         EngineScope lock{engine};
 
-        auto& global = keep->global();
+        auto& global = keep->handle();
         if (global.isEmpty()) {
             if constexpr (std::is_void_v<R>) {
                 return;

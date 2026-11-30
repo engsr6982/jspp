@@ -1,6 +1,7 @@
 #pragma once
 #include "Fwd.h"
 #include "jspp/core/TrackedHandle.h"
+#include "jspp/core/Value.h"
 
 #include "jspp-backend/traits/TraitEngine.h"
 
@@ -23,7 +24,7 @@ protected:
     // polymorphic primary base (or the owning holder), and this base
     // participates as a subobject. The protected non-virtual destructor also
     // blocks external `delete` through a pointer of this base type.
-    enable_trampoline()  = default;
+    enable_trampoline() = default;
     ~enable_trampoline();
 
     // Reads the current engine through the tracked handle; returns nullptr
@@ -84,15 +85,15 @@ struct OverrideReturner<void> {
     {                                                                                                                  \
         /* Every member function body has its own static local variable at a  */                                       \
         /* unique address; that address is used as the methodId.              */                                       \
-        static const char       __jspp_method_id = 0;                                                                 \
-        ::jspp::TrampolineGuard __guard{this, &__jspp_method_id};                                                     \
+        static const char       __jspp_method_id = 0;                                                                  \
+        ::jspp::TrampolineGuard __guard{this, &__jspp_method_id};                                                      \
         if (!__guard.is_recursive) {                                                                                   \
-            /* Skip the script lookup when the engine is destroyed; the call    */                                    \
-            /* falls through to the base-class implementation or the pure       */                                    \
-            /* virtual exception path.                                          */                                    \
+            /* Skip the script lookup when the engine is destroyed; the call    */                                     \
+            /* falls through to the base-class implementation or the pure       */                                     \
+            /* virtual exception path.                                          */                                     \
             if (auto* __jspp_engine = this->getEngine()) {                                                             \
                 ::jspp::EngineScope __lock{__jspp_engine};                                                             \
-                auto _maybe_override_ = this->getOverride(::jspp::String::newString(SCRIPTMETHOD));                    \
+                auto                _maybe_override_ = this->getOverride(::jspp::String::newString(SCRIPTMETHOD));     \
                 if (_maybe_override_.isFunction()) {                                                                   \
                     auto _override_fn_ = _maybe_override_.asFunction();                                                \
                     auto value =                                                                                       \

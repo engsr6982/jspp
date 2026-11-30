@@ -1,7 +1,9 @@
 #pragma once
+#include "Concepts.h"
 #include "Reference.h"
 
 #include <functional>
+#include <type_traits>
 
 namespace jspp {
 
@@ -36,54 +38,46 @@ protected:
 
 
 template <typename T>
-class TrackedGlobal final : public ITrackedHandle {
-    Global<T> global_;
+class TrackedScriptHandle final : public ITrackedHandle {
+    using trait = concepts::HandleTraits<std::remove_cvref_t<T>>;
+    static_assert(
+        trait::is_global || trait::is_weak,
+        "TrackedScriptHandle must be instantiated with a Global or Weak handle type"
+    );
 
-public:
-    explicit TrackedGlobal(Local<T>&& local) {
-        global_.reset(local);
-        if (auto engine = global_.engine()) {
-            this->track(engine);
-        }
-    }
+    using type       = typename trait::type; // Global<T> or Weak<T>
+    using value_type = typename trait::value_type;
 
-    void onEngineDestroy() override {
-        // Global/Weak are move-only; wrap them in a shared_ptr to form a
-        // copyable closure
-        deferOwnRelease([g = std::make_shared<Global<T>>(std::move(global_))] { g->reset(); });
-    }
-
-    [[nodiscard]] Global<T>& global() { return global_; }
-
-    [[nodiscard]] static std::shared_ptr<TrackedGlobal> create(Local<T>&& local) {
-        return std::make_shared<TrackedGlobal>(std::move(local));
-    }
-};
-
-template <typename T>
-class TrackedWeak final : public ITrackedHandle {
-    Weak<T> weak_;
-
-public:
-    explicit TrackedWeak(Local<T>&& weak) {
-        weak_.reset(weak);
-        if (auto engine = weak_.engine()) {
-            this->track(engine);
-        }
-    }
+    T handle_;
 
     void onEngineDestroy() override {
         // Global/Weak are move-only; wrap them in a shared_ptr to form a
         // copyable closure
-        deferOwnRelease([w = std::make_shared<Weak<T>>(std::move(weak_))] { w->reset(); });
+        deferOwnRelease([g = std::make_shared<type>(std::move(handle_))] { g->reset(); });
     }
 
-    [[nodiscard]] Weak<T>& weak() { return weak_; }
+public:
+    explicit TrackedScriptHandle(Local<value_type>&& handle) {
+        handle_.reset(handle);
+        if (auto engine = handle_.engine()) {
+            this->track(engine);
+        }
+    }
 
-    [[nodiscard]] static std::shared_ptr<TrackedWeak> create(Local<T>&& local) {
-        return std::make_shared<TrackedWeak>(std::move(local));
+    [[nodiscard]] T& handle() { return handle_; }
+
+    [[nodiscard]] T& get() { return handle_; }
+
+    template <typename U = T>
+    [[nodiscard]] static std::shared_ptr<TrackedScriptHandle<U>> create(Local<value_type>&& local) {
+        return std::make_shared<TrackedScriptHandle<U>>(std::move(local));
     }
 };
 
+template <concepts::WrapType T>
+using TrackedGlobal = TrackedScriptHandle<Global<T>>;
+
+template <concepts::WrapType T>
+using TrackedWeak = TrackedScriptHandle<Weak<T>>;
 
 } // namespace jspp

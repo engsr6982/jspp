@@ -1166,10 +1166,10 @@ void qjs_backend::QjsEngine::NativeClassGcMarker(JSRuntime* runtime, JSValueCons
         auto payload = static_cast<InstancePayload*>(opaque);
         if (auto trampoline = payload->getHolder().get_trampoline()) {
             // If there is a trampoline and a JS object is held
-            if (trampoline->object_ && !trampoline->object_->weak().isEmpty()) {
+            if (trampoline->object_ && !trampoline->object_->handle().isEmpty()) {
                 // Directly take out the bottom-level raw JSValue and pass it to JS_MarkValue
                 //  without triggering refcount changes
-                JSValue raw_val = trampoline->object_->weak().impl.ref_;
+                JSValue raw_val = trampoline->object_->handle().impl.ref_;
                 JS_MarkValue(runtime, raw_val, markFunc);
             }
         }
