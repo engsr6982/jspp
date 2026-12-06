@@ -173,11 +173,23 @@ ClassMeta const* Engine::ensureClassBound(std::type_index typeId) {
     return getClassMeta(typeId);
 }
 
-void Engine::initClassTrampoline(InstancePayload const* payload, Local<Object> thiz) {
-    if (auto trampoline = payload->getHolder().get_trampoline()) {
-        auto weak = TrackedWeak<Object>::create(std::move(thiz));
-        trampoline->object_ = std::move(weak);
+void Engine::initClassTrampoline(InstancePayload* payload, Local<Object> thiz) {
+    auto& holder     = payload->getHolder();
+    auto* trampoline = holder.get_trampoline();
+    if (trampoline == nullptr) {
+        return;
     }
+    // Only the first wrapper binds the instance. A later wrapper would leave the instance reading a
+    // collected object.
+    if (trampoline->link_ != nullptr) {
+        return;
+    }
+    trampoline->object_     = TrackedWeak<Object>::create(std::move(thiz));
+    auto link               = std::make_shared<TrampolineLink>();
+    link->tramp             = trampoline;
+    link->holder            = &holder;
+    trampoline->link_       = link;
+    holder.trampolineLink() = std::move(link);
 }
 
 void Engine::addTrackedHandle(ITrackedHandle* handle) {

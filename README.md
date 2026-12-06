@@ -257,6 +257,28 @@ void main() {
 }
 ```
 
+##### Instance lifetime of a trampoline
+
+The side that owns the instance decides how long a script override stays reachable from C++.
+
+| How the instance reaches C++ | The override stays reachable while |
+|---|---|
+| Script keeps the instance | the script reference exists |
+| `std::unique_ptr` parameter, ownership transferred | the C++ side holds the instance |
+| `std::shared_ptr` parameter, instance shared | any C++ reference exists |
+
+A trampoline instance that returns to script while a wrapper is bound returns that wrapper: the subclass prototype chain and the properties stored on the object survive. This holds for references, pointers and interface-typed `std::shared_ptr`. Copies and moves create a new object and a new wrapper. Returning a trampoline instance that already has a wrapper as `std::unique_ptr` raises, because the transfer cannot be merged with the existing wrapper.
+
+Returning `std::shared_ptr<T>` where `T` is the trampoline class is rejected at compile time. jspp stores the script reference on a control block it creates during the conversion, and a block created by the caller cannot hold that reference. Return `T&` or `T*` instead, or transfer with `std::unique_ptr`.
+
+```cpp
+// Rejected
+.method("getPlugin", [](PluginTrampoline& t) {
+    return std::shared_ptr<PluginTrampoline>(t.shared_from_this());
+})
+.ctor([]() { return std::make_shared<PluginTrampoline>(); })
+```
+
 ### 📐 Binding Layer
 
 #### Polymorphism Handling
@@ -301,6 +323,8 @@ struct NativeInstanceFactory<MyType> {
 The template argument is the element type rather than the returned form, so `MyType*`, `MyType&`, `std::unique_ptr<MyType>`, `std::shared_ptr<MyType>` and a plain `MyType` all land on `NativeInstanceFactory<MyType>`; there is no need to specialize per form. `value` is forwarded in its original form, which keeps policies that depend on that form (`kCopy`, `kMove`, `kTakeOwnership`) available inside your implementation. If a type really has several holding forms, branch on `policy`.
 
 Inside the instance, `resolved.meta` and `resolved.ptr` belong together: the meta carries the type information, the pointer is the base address returned by `cast()`. If you would rather not reimplement the policy dispatch, `traits::detail::NativeInstanceFactoryBase<T>` is the default implementation and can be forwarded to directly.
+
+A trampoline class does not go through this factory. Its carrier has to report the destruction of the object through the trampoline link, so the carrier is fixed; a specialization for a trampoline class is never consulted.
 
 #### Returning a Prebuilt Native Instance
 

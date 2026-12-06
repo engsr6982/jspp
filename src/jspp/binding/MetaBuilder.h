@@ -499,6 +499,14 @@ public:
         InstanceMemberMeta::MoveCloneCtor   moveCloneCtor   = nullptr;
         InstanceMemberMeta::CloneDestructor cloneDestructor = nullptr;
         if constexpr (isInstanceClass) {
+            // enable_trampoline is not a script-visible interface. Registering it as a cast source lets
+            // a conversion reach the instance's script binding without adding the base to the prototype
+            // chain.
+            if constexpr (is_trampoline_v<T>) {
+                extraCasters_[std::type_index(typeid(enable_trampoline))] = [](void* ptr) -> void* {
+                    return static_cast<enable_trampoline*>(static_cast<T*>(ptr));
+                };
+            }
             if constexpr (std::is_copy_constructible_v<T>) {
                 copyCloneCtor = [](const void* src) -> void* {
                     // 把 void* 强转回确切的子类 T*，调用 T 的拷贝构造

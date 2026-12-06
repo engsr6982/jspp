@@ -1,5 +1,6 @@
 #pragma once
 #include "Fwd.h"
+#include "jspp/core/NativeInstance.h"
 #include "jspp/core/TrackedHandle.h"
 #include "jspp/core/Value.h"
 
@@ -9,21 +10,88 @@
 
 namespace jspp {
 
+class enable_trampoline;
+struct InstancePayload;
 
+namespace binding {
+namespace detail {
+template <typename T>
+struct GenericTypeConverter;
+} // namespace detail
+template <typename T, typename Holder>
+class PointerNativeInstance;
+} // namespace binding
+
+namespace detail {
+
+template <typename T>
+consteval bool typeIsTrampoline() {
+    if constexpr (!std::is_class_v<T>) {
+        return false;
+    } else {
+        return std::is_polymorphic_v<T> && std::is_base_of_v<enable_trampoline, T>;
+    }
+}
+
+} // namespace detail
+
+/// Whether T is a trampoline: polymorphic and derived from enable_trampoline.
+template <typename T>
+constexpr bool is_trampoline_v = detail::typeIsTrampoline<std::remove_cv_t<T>>();
+
+/**
+ * @brief Mix-in that routes C++ virtual calls to overrides written in script.
+ *
+ * A registered class derives from this base and from a polymorphic interface. Script can then
+ * subclass it and implement the interface methods: JSPP_OVERRIDE and JSPP_OVERRIDE_PURE look the
+ * method up on the script wrapper and call it in place of the C++ implementation. The constructor
+ * callback installs the back reference, so the script subclass has to create the instance.
+ *
+ * @note The override is reachable while the script wrapper exists.
+ * @note A std::unique_ptr transfer keeps the wrapper alive from the instance. A std::shared_ptr
+ *       conversion keeps it alive from the C++ references.
+ * @warning A class that also derives std::enable_shared_from_this cannot use shared_from_this()
+ *          reliably. A script-created instance throws std::bad_weak_ptr on every call until it
+ *          has been passed to C++ as std::shared_ptr once, and it throws again after the last such
+ *          C++ reference is released while the wrapper is still alive. The next std::shared_ptr
+ *          conversion restores it. jspp does not add either gap to instances constructed by C++;
+ *          their shared_from_this behavior matches plain C++. The cause is that jspp keeps the
+ *          script reference on a control block it creates at the conversion, and the registration
+ *          shared_from_this depends on cannot exist before the first conversion or after the last
+ *          C++ reference.
+ * @note Returning std::shared_ptr<T> of a trampoline class to script is rejected at compile time.
+ * @note Returning an instance that already has a wrapper returns that wrapper.
+ */
 class enable_trampoline {
     friend class Engine;
+    friend class NativeInstance;
     friend internal::ImplType<Engine>::type;
+    template <typename T, typename Holder>
+    friend class binding::PointerNativeInstance;
+    template <typename T>
+    friend struct binding::detail::GenericTypeConverter;
 
+    // Weak handle to the bound wrapper, installed by Engine::initClassTrampoline. A null handle
+    // leaves the C++ implementation in place.
     std::shared_ptr<TrackedWeak<Object>> object_{nullptr};
-    // Strong reference pinning the script object after the ownership transfer;
-    // released when the trampoline is destroyed
+    // Strong handle to the same wrapper. Taken at a std::unique_ptr transfer, released with this
+    // instance.
     std::shared_ptr<TrackedGlobal<Object>> pinned_{nullptr};
+    // Link shared with the fixture that holds the object.
+    std::shared_ptr<TrampolineLink> link_{nullptr};
+
+private:
+    /// Strong handle to the bound wrapper. Null when there is none, or the engine is shutting down.
+    std::shared_ptr<TrackedGlobal<Object>> getThisGlobal();
+
+    /// Stores the strong handle, so the wrapper outlives the script reference while C++ owns the
+    /// instance. Does nothing when a handle is already stored.
+    void pinScriptThis();
+
+    /// Releases the handle and clears the link. Called by NativeInstance::unlinkTrampoline.
+    void resetScriptThis() noexcept;
 
 protected:
-    // Mix-in base, never a deletion path: instances are deleted through the
-    // polymorphic primary base (or the owning holder), and this base
-    // participates as a subobject. The protected non-virtual destructor also
-    // blocks external `delete` through a pointer of this base type.
     enable_trampoline() = default;
     ~enable_trampoline();
 
@@ -31,16 +99,14 @@ protected:
     // once the engine destruction flow clears the handle's engine pointer
     Engine* getEngine() const;
 
-    Local<Value> getThis() const;
-
     Local<Value> getOverride(Local<String> const& methodName) const;
 
-public:
-    // Called by the owning holder's release_ownership on the ownership
-    // transfer; upgrades the script handle to a strong reference to keep the
-    // script implementation alive. Idempotent: repeated calls add no extra
-    // reference.
-    void pinScript();
+    /**
+     * @brief The script wrapper, which is the JS object `this` refers to inside an override.
+     *
+     * Empty when no wrapper is bound or the engine is being destroyed.
+     */
+    Local<Value> getThis() const;
 };
 
 

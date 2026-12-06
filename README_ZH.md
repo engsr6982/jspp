@@ -255,6 +255,28 @@ void main() {
 }
 ```
 
+##### 跳板实例的生命周期
+
+谁持有实例，就决定脚本覆盖能被 C++ 调用多久。
+
+| 实例怎么到 C++ 手里 | 脚本覆盖在什么时候可达 |
+|---|---|
+| 脚本自己持有（不移交） | 脚本引用存在期间 |
+| `std::unique_ptr` 形参，移交所有权 | C++ 侧持有实例期间 |
+| `std::shared_ptr` 形参，共享实例 | 任意 C++ 引用存在期间 |
+
+跳板实例传回脚本时，如果它已经绑定过包装对象，返回的就是那个包装对象：子类原型链和挂在对象上的属性都保留。引用、指针和接口类型的 `std::shared_ptr` 都适用。拷贝和移动会产生新对象和新包装对象。已有包装对象的跳板实例用 `std::unique_ptr` 交回来会抛异常，因为所有权移交无法与现有包装对象合并。
+
+`std::shared_ptr<T>` 的 `T` 是跳板类时，这种返回在编译期就被拒绝。jspp 要在转换时新建一块控制块来挂脚本引用，调用方自己建的控制块挂不上。改成返回 `T&` 或 `T*`，或者用 `std::unique_ptr` 移交。
+
+```cpp
+// 拒绝
+.method("getPlugin", [](PluginTrampoline& t) {
+    return std::shared_ptr<PluginTrampoline>(t.shared_from_this());
+})
+.ctor([]() { return std::make_shared<PluginTrampoline>(); })
+```
+
 ### 📐 绑定层
 
 #### 多态处理
@@ -299,6 +321,8 @@ struct NativeInstanceFactory<MyType> {
 模板参数是元素类型而不是返回值形态，`MyType*`、`MyType&`、`std::unique_ptr<MyType>`、`std::shared_ptr<MyType>` 和值 `MyType` 都会落到 `NativeInstanceFactory<MyType>` 上，不用逐个形态写特化。`value` 按原始形态完美转发，所以依赖形态的策略（`kCopy`、`kMove`、`kTakeOwnership`）在自己的实现里照常可用；一个类型真的有好几种持有形态时，在 `policy` 上分支即可。
 
 写实例时 `resolved.meta` 和 `resolved.ptr` 要配对使用：meta 决定类型信息，ptr 是 `cast()` 的起始地址。如果不想自己处理策略分派，`traits::detail::NativeInstanceFactoryBase<T>` 就是默认实现，直接转发过去即可。
+
+跳板类不经过这个工厂。跳板的承载实例要回报对象销毁，承载方式固定；为跳板类写的特化不会被使用。
 
 #### 直接返回承载实例
 

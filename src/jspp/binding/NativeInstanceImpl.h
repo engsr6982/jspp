@@ -44,8 +44,23 @@ class PointerNativeInstance final : public NativeInstance {
 public:
     using ElementType = typename std::pointer_traits<Holder>::element_type;
 
+    // Only a trampoline held through std::shared_ptr can hand out a reference that keeps the script
+    // wrapper alive.
+    static constexpr bool kKeepAliveCapable = is_trampoline_v<ElementType> && traits::is_shared_ptr_v<Holder>;
+
     Holder value_;
-    void*  most_derived_ptr_;
+
+    /**
+     * @brief Address of the object the holder owns.
+     *
+     * cast() offsets from it. Null means the object is gone. After an ownership transfer the value
+     * stays until the trampoline reports that the object was destroyed.
+     */
+    void* most_derived_ptr_;
+
+    // Weak handle to the control block that holds the script reference. Repeated conversions reuse
+    // the same block, so the registration with enable_shared_from_this happens once.
+    std::weak_ptr<ElementType> keepAlive_{};
 
     /// 父实例, 不持有 (kReferenceInternal 成员包装器), 见 NativeInstance::linkParent
     NativeInstance const* linkedParent_{nullptr};
@@ -55,12 +70,12 @@ public:
       value_(std::move(value)),
       most_derived_ptr_(most_derived_ptr) {}
 
-    ~PointerNativeInstance() override = default;
+    ~PointerNativeInstance() override { unlinkTrampoline(); }
 
     std::type_index type_id() const override { return std::type_index(typeid(std::remove_cv_t<ElementType>)); }
 
     enable_trampoline* get_trampoline() const override {
-        if constexpr (std::is_base_of_v<enable_trampoline, ElementType> && std::is_polymorphic_v<ElementType>) {
+        if constexpr (is_trampoline_v<ElementType>) {
             return static_cast<enable_trampoline*>(get_raw_ptr());
         } else {
             return nullptr;
@@ -74,14 +89,13 @@ public:
         if (linkedParent_ != nullptr && linkedParent_->is_expired()) [[unlikely]] {
             return true;
         }
-        if constexpr (std::is_pointer_v<Holder>) {
-            return value_ == nullptr;
-        } else {
-            return !value_;
-        }
+        return most_derived_ptr_ == nullptr;
     }
 
     void invalidate() override {
+        most_derived_ptr_ = nullptr;
+        linkedParent_     = nullptr;
+        keepAlive_.reset();
         if constexpr (traits::is_std_smart_pointer<Holder>) {
             value_.reset();
         } else {
@@ -93,16 +107,16 @@ public:
 
     void* release_ownership() override {
         if constexpr (traits::is_unique_ptr_v<Holder>) {
-            // For a trampoline-carried instance, upgrade the script handle to
-            // a strong reference on the ownership transfer to keep the script
-            // implementation alive. Fetch the trampoline before the release:
-            // get_raw_ptr is null afterwards.
+            // Read the trampoline before the release. The address is kept only when a trampoline can
+            // report the destruction of the object.
             auto* trampoline = get_trampoline();
+            if (trampoline != nullptr && value_ != nullptr) {
+                trampoline->pinScriptThis();
+            } else {
+                most_derived_ptr_ = nullptr;
+            }
             // Explicitly discard const, with the outer TypeConverter responsible for safety checks
             void* raw = const_cast<void*>(static_cast<const void*>(value_.release()));
-            if (trampoline != nullptr) {
-                trampoline->pinScript();
-            }
             return raw;
         } else {
             return nullptr; // shared_ptr or raw_ptr is not allowed to release ownership
@@ -131,6 +145,44 @@ public:
             return value_;
         }
         return nullptr;
+    }
+
+    /**
+     * @brief A reference to the object that also keeps the script wrapper alive.
+     *
+     * The reference owns a second control block. That block holds a copy of value_ and a strong
+     * handle to the wrapper, never frees the object, and releases the handle before the copy when it
+     * dies. Repeated conversions return the same block.
+     *
+     * Null when no wrapper is bound or the engine is being destroyed. The caller then aliases
+     * get_shared_ptr().
+     */
+    std::shared_ptr<void> acquire_keep_alive() override {
+        if constexpr (!kKeepAliveCapable) {
+            return nullptr;
+        } else {
+            if (!value_) {
+                return nullptr;
+            }
+            if (auto cached = keepAlive_.lock()) {
+                return std::static_pointer_cast<void>(cached);
+            }
+            auto* trampoline = get_trampoline();
+            auto  thisGlobal = trampoline != nullptr ? trampoline->getThisGlobal() : nullptr;
+            if (thisGlobal == nullptr) {
+                return nullptr; // no live script object to hold: the caller aliases get_shared_ptr()
+            }
+
+            auto state       = std::make_shared<KeepAliveState>();
+            state->owner     = value_;
+            state->scriptPin = std::move(thisGlobal);
+
+            // The block never frees the object; it holds an alias of value_. Built from ElementType*,
+            // it also registers itself with enable_shared_from_this.
+            auto block = std::shared_ptr<ElementType>(get_raw_ptr(), [state](ElementType*) { state->release(); });
+            keepAlive_ = block;
+            return std::static_pointer_cast<void>(block);
+        }
     }
 
     std::unique_ptr<NativeInstance> clone() const override {
@@ -175,12 +227,43 @@ public:
     bool is_owned() const override { return traits::is_unique_ptr_v<Holder> || traits::is_shared_ptr_v<Holder>; }
 
 private:
+    /**
+     * @brief What a keep-alive block holds.
+     *
+     * A stored deleter is const and cannot reset its own captures. The state is held through a
+     * shared_ptr so the deleter can still call the release.
+     */
+    struct KeepAliveState {
+        std::shared_ptr<void>                  owner;
+        std::shared_ptr<TrackedGlobal<Object>> scriptPin;
+
+        void release() {
+            // Release the script reference first. The owner alias may be the last one, and the
+            // instance must not be destroyed while a wrapper handle is still being released.
+            scriptPin.reset();
+            owner.reset();
+        }
+    };
+
     ElementType* get_raw_ptr() const {
+        if (most_derived_ptr_ == nullptr) {
+            return nullptr;
+        }
+        // An empty holder means ownership was transferred; the address then comes from the
+        // most-derived pointer through the cast table.
         if constexpr (std::is_pointer_v<Holder>) {
-            return value_;
-        } else {
+            if (value_ != nullptr) {
+                return value_;
+            }
+        } else if (value_) {
             return value_.get();
         }
+        if (meta_ == nullptr) {
+            return static_cast<ElementType*>(most_derived_ptr_);
+        }
+        return static_cast<ElementType*>(
+            meta_->castTo(most_derived_ptr_, std::type_index(typeid(std::remove_cv_t<ElementType>)))
+        );
     }
 };
 
@@ -471,9 +554,12 @@ struct NativeInstanceFactoryBase {
 } // namespace detail
 
 /**
- * 按类型定制承载实例的工厂。模板参数是元素类型, T* / T& / unique_ptr<T> 都落到
- * NativeInstanceFactory<T>; 特化它即可改变该类型的承载方式, 主模板保持默认行为。
- * @see README "Custom Native Instance Storage"
+ * Carrier factory, specialized per element type. T* / T& / unique_ptr<T> / shared_ptr<T> all land
+ * on NativeInstanceFactory<T>; specializing it changes the carrier of that type, and the primary
+ * template keeps the default behavior.
+ * Trampoline classes do not go through this factory: their carrier has to report the destruction
+ * of the object, and PointerNativeInstance is the only implementation that does. A specialization
+ * for a trampoline class is never consulted.
  */
 template <typename T>
 struct NativeInstanceFactory : detail::NativeInstanceFactoryBase<T> {};
@@ -495,12 +581,20 @@ std::unique_ptr<NativeInstance> newNativeInstanceFrom(Holder&& inst) {
         return std::forward<Holder>(inst);
     } else {
         auto resolve = traits::detail::resolveCastSource(inst.get());
-        // For smart pointers, the ReturnValuePolicy here has no actual effect.
-        return traits::NativeInstanceFactory<traits::RawType_t<Holder>>::create(
-            std::forward<Holder>(inst),
-            ReturnValuePolicy::kAutomatic,
-            resolve
-        );
+        using Element =
+            std::remove_cv_t<typename traits::detail::ElementTypeExtractor<std::remove_cvref_t<Holder>>::type>;
+        // Trampoline classes keep a fixed carrier and bypass this factory. See
+        // NativeInstanceFactory.
+        if constexpr (is_trampoline_v<Element>) {
+            return newNativeInstanceImpl(std::forward<Holder>(inst), ReturnValuePolicy::kAutomatic, resolve);
+        } else {
+            // For smart pointers, the ReturnValuePolicy here has no actual effect.
+            return traits::NativeInstanceFactory<traits::RawType_t<Holder>>::create(
+                std::forward<Holder>(inst),
+                ReturnValuePolicy::kAutomatic,
+                resolve
+            );
+        }
     }
 }
 
@@ -517,11 +611,25 @@ std::unique_ptr<NativeInstance> newNativeInstanceFor(Args&&... args)
 
     using trait = traits::EnableSharedFromThisTraits<T>;
     if constexpr (isInlineOptimizable_v<T> && !trait::declares_esft) {
-        // SOO: 小值类型在 ValueNativeInstance 里就地构造, 不经过工厂定制点
+        // SOO: small value types are constructed in place inside ValueNativeInstance, without the
+        // customization factory.
         T*   unused  = nullptr;
         auto resolve = traits::detail::resolveCastSource<T>(unused);
         return std::make_unique<ValueNativeInstance<T>>(resolve.meta, std::forward<Args>(args)...);
     } else if constexpr (trait::declares_esft) {
+        if constexpr (is_trampoline_v<T>) {
+            // The owner block is built through a void pointer so it does not register with
+            // enable_shared_from_this. Registration is left to the keep-alive block created at the
+            // first std::shared_ptr conversion, and references the class derives from itself then
+            // carry the keep-alive. See enable_trampoline for the shared_from_this behavior.
+            auto  built = std::make_unique<T>(std::forward<Args>(args)...);
+            auto* raw   = built.get();
+            // The static_cast to void* is required: a shared_ptr<void> built from a T* still sees the
+            // enable_shared_from_this base and claims the slot. Only this block frees the allocation.
+            std::shared_ptr<void> owner(static_cast<void*>(raw), [](void* p) { delete static_cast<T*>(p); });
+            built.release();
+            return newNativeInstanceFrom(std::static_pointer_cast<T>(owner));
+        }
         auto inst = std::make_shared<T>(std::forward<Args>(args)...);
         return newNativeInstanceFrom(std::move(inst));
     } else {

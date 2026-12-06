@@ -157,7 +157,7 @@ public:
     [[nodiscard]] bool trySetReferenceInternal(Local<Object> const& parentObj, Local<Object> const& subObj);
 
 private:
-    void initClassTrampoline(InstancePayload const* payload, Local<Object> thiz);
+    void initClassTrampoline(InstancePayload* payload, Local<Object> thiz);
 
     void addTrackedHandle(ITrackedHandle* handle);
     void removeTrackedHandle(ITrackedHandle* handle);

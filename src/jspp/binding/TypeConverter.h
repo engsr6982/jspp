@@ -186,6 +186,8 @@ struct GenericTypeConverter {
         std::unique_ptr<NativeInstance> instance;
         ClassMeta const*                meta = nullptr;
 
+        auto& engine = EngineScope::currentEngineChecked();
+
         if constexpr (std::is_base_of_v<NativeInstance, ElementType>) {
             // 返回值就是承载实例: 直接用它的 meta 建包装器
             instance = detail::takeNativeInstance<ElementType>(std::forward<U>(value));
@@ -196,17 +198,54 @@ struct GenericTypeConverter {
             auto resolved = traits::detail::resolveCastSource<ElementType>(rawPtr);
             meta          = resolved.meta;
 
-            // 创建包装着 C++ 实例的底座 (NativeInstance)
-            instance = traits::NativeInstanceFactory<traits::RawType_t<ElementType>>::create(
-                std::forward<U>(value),
-                policy,
-                resolved
+            // An instance that already has a wrapper keeps it, so the script subclass prototype and
+            // the properties stored on the object survive the return. The lookup runs before a holder
+            // is created and leaves the incoming reference untouched. Copies and moves produce a
+            // different object, and member wrappers are bound to their parent, so neither reuses.
+            bool const memberWrapper = policy == ReturnValuePolicy::kReferenceInternal
+                                    || policy == ReturnValuePolicy::kReferenceInternalPersistent;
+            bool const smartPointer  = traits::is_unique_ptr_v<BaseU> || traits::is_shared_ptr_v<BaseU>;
+            bool const newObject =
+                (policy == ReturnValuePolicy::kCopy || policy == ReturnValuePolicy::kMove) && !smartPointer;
+
+            auto* tramp = static_cast<enable_trampoline*>(
+                meta->castTo(const_cast<void*>(resolved.ptr), std::type_index(typeid(enable_trampoline)))
             );
+
+            // A wrapper bound by another engine is not a handle of this one.
+            if (!memberWrapper && !newObject && tramp != nullptr && tramp->getEngine() == &engine) {
+                if (auto wrapper = tramp->getThis(); wrapper.isObject()) {
+                    // An ownership transfer cannot be merged into the existing holder, and dropping
+                    // the unique_ptr here would delete the object behind the wrapper.
+                    bool const transfer = traits::is_unique_ptr_v<BaseU>
+                                       || (policy == ReturnValuePolicy::kTakeOwnership && !smartPointer);
+                    if (transfer) {
+                        throw Exception(
+                            "The instance already has a script wrapper; return it as a reference or a "
+                            "std::shared_ptr instead of transferring ownership",
+                            Exception::Type::TypeError
+                        );
+                    }
+                    return wrapper;
+                }
+            }
+
+            // Trampolines keep a fixed carrier, because it has to report the destruction of the
+            // object to the wrapper. NativeInstanceFactory is not consulted for them, so a
+            // specialization for a trampoline class has no effect.
+            if (tramp != nullptr) {
+                instance = factory::newNativeInstanceImpl(std::forward<U>(value), policy, resolved);
+            } else {
+                instance = traits::NativeInstanceFactory<traits::RawType_t<ElementType>>::create(
+                    std::forward<U>(value),
+                    policy,
+                    resolved
+                );
+            }
             if (!instance) return Null::newNull();
         }
 
-        auto&         engine = EngineScope::currentEngineChecked();
-        Local<Object> jsObj  = engine.newInstance(*meta, std::move(instance));
+        Local<Object> jsObj = engine.newInstance(*meta, std::move(instance));
 
         if (policy == ReturnValuePolicy::kReferenceInternal
             || policy == ReturnValuePolicy::kReferenceInternalPersistent) {
@@ -575,6 +614,18 @@ struct TypeConverter<std::shared_ptr<T>> {
 
     template <typename U>
     static Local<Value> toJs(U&& value, ReturnValuePolicy policy, Local<Value> parent) {
+        // A control block the caller created cannot hold the script reference, so the override
+        // would end as soon as script drops its wrapper. In the toCpp direction below jspp creates
+        // the block itself.
+        // TODO: A bound instance is safe to return because the wrapper lookup below handles it; this
+        // check rejects that round trip as well. Narrow it once a bound instance can be told apart
+        // from a host-created one at compile time.
+        static_assert(
+            !is_trampoline_v<T>,
+            "A std::shared_ptr of a trampoline class cannot be returned to script. jspp cannot attach "
+            "the script reference to a control block it did not create. Return T& or T*, or transfer "
+            "with std::unique_ptr."
+        );
         return TypeConverter<T>::template toJs<U>(std::forward<U>(value), policy, parent);
     }
 
@@ -590,6 +641,9 @@ struct TypeConverter<std::shared_ptr<T>> {
         }
 
         auto& holder = payload->getHolder();
+        // Must run before cast(): cast() computes from the recorded address, which an expired
+        // holder no longer owns.
+        holder.throwIfExpired();
         if (holder.is_const() && !std::is_const_v<T>) [[unlikely]] {
             throw Exception(
                 "Cannot transfer ownership: The JS object is const, but C++ requires a mutable std::shared_ptr.",
@@ -606,6 +660,12 @@ struct TypeConverter<std::shared_ptr<T>> {
         void* casted_ptr = holder.cast(typeid(T));
         if (!casted_ptr) {
             throw Exception("Type mismatch or polymorphic cast failed");
+        }
+
+        // The keep-alive reference applies to every requested type, an interface type included.
+        // Without a bound wrapper the holder reports none, and the alias below is returned.
+        if (auto keepAlive = holder.acquire_keep_alive(); keepAlive != nullptr) {
+            return Ptr(keepAlive, static_cast<T*>(casted_ptr));
         }
 
         return Ptr(shared_void, static_cast<T*>(casted_ptr));
@@ -659,6 +719,9 @@ struct TypeConverter<std::unique_ptr<T, Deleter>> {
         }
 
         auto& holder = payload->getHolder();
+        // Must run before cast(): cast() computes from the recorded address, which an expired
+        // holder no longer owns.
+        holder.throwIfExpired();
         if (holder.is_const() && !std::is_const_v<T>) [[unlikely]] {
             throw Exception(
                 "Cannot transfer ownership: The JS object is const, but C++ requires a mutable std::unique_ptr.",
@@ -897,7 +960,7 @@ FunctionCallback wrapFunction(Fn&& fn, ReturnValuePolicy policy) {
 
             constexpr auto Count = Trait::ArgsCount;
             if (args.length() != Count) [[unlikely]] {
-                throw Exception("argument count mismatch", Exception ::Type::TypeError);
+                throw Exception("argument count mismatch", Exception::Type::TypeError);
             }
 
             if constexpr (std::is_void_v<R>) {
@@ -1090,6 +1153,17 @@ ConstructorCallback wrapConstructorFactory(F&& factory) {
             static_assert(
                 traits::is_unique_ptr_v<R> || traits::is_shared_ptr_v<R>,
                 "Constructor factory must return a std::unique_ptr<T> or std::shared_ptr<T>"
+            );
+            // The factory builds the reference that owns the instance. A trampoline returned as
+            // std::shared_ptr would carry a control block jspp cannot attach a script reference to.
+            // TODO: revisit together with the return-direction check above; both guard the same
+            // limitation.
+            static_assert(
+                !traits::is_shared_ptr_v<std::remove_cvref_t<R>>
+                    || !is_trampoline_v<typename traits::detail::ElementTypeExtractor<std::remove_cvref_t<R>>::type>,
+                "A constructor factory of a trampoline class must return std::unique_ptr. jspp cannot "
+                "attach the script reference to a std::shared_ptr control block it did not create. "
+                "Return std::unique_ptr, or construct the instance in script."
             );
 
             if (args.length() != count) return nullptr; // Parameter mismatch

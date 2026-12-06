@@ -10,9 +10,10 @@
 // Case groups:
 // 1. Ownership transfer and asynchronous dispatch through the trampoline.
 // 2. stop(uid) release semantics, including double-free resistance.
-// 3. Post-transfer access rules: the expired holder rejects native unwrap
-//    and repeated ownership transfer, while plain script methods keep
-//    working.
+// 3. Post-transfer access rules: while C++ owns the transferred instance the wrapper borrows
+//    it, so native unwrap succeeds and the call reaches the script override. After C++ destroys
+//    the instance every native entry point reports the destroyed instance, while plain script
+//    methods keep working on the still-live wrapper.
 // 4. Ownership-transfer guards: holders that are not a unique_ptr
 //    (shared_ptr, non-owning reference, const) are rejected, and a
 //    registration that misses implements<AbstractFoo>() fails the cast
@@ -41,6 +42,10 @@
 //    surviving scope so the finalizer cascade cannot re-enter the handle
 //    being processed. Each scenario runs in a child process: the child
 //    carries the scenario, the parent spawns it and asserts a clean exit.
+// 8. Round-trip identity. An instance handed back to script returns the wrapper that
+//    is already bound to it, which keeps the script subclass prototype chain and the
+//    dynamic properties. Classes without a trampoline binding keep creating a fresh
+//    wrapper per conversion.
 
 #include "catch2/catch_test_macros.hpp"
 #include "child_process_test_util.h"
@@ -104,17 +109,11 @@ public:
 
     ~FooTrampoline() override { ++s_destroyed; }
 
-    void onTick(int tick) override {
-        JSPP_OVERRIDE_PURE(void, AbstractFoo, "onTick", onTick, tick);
-    }
+    void onTick(int tick) override { JSPP_OVERRIDE_PURE(void, AbstractFoo, "onTick", onTick, tick); }
 
-    std::string describe() const override {
-        JSPP_OVERRIDE_PURE(std::string, AbstractFoo, "describe", describe);
-    }
+    std::string describe() const override { JSPP_OVERRIDE_PURE(std::string, AbstractFoo, "describe", describe); }
 
-    void onStop() override {
-        JSPP_OVERRIDE(void, AbstractFoo, "onStop", onStop);
-    }
+    void onStop() override { JSPP_OVERRIDE(void, AbstractFoo, "onStop", onStop); }
 
     // Observation hook for the engine-destruction probes. The base members
     // are protected, so the probe runs inside the trampoline's own access.
@@ -143,6 +142,16 @@ public:
     }
 
     bool stop(int uid) { return foos_.erase(uid) != 0; }
+
+    // Moves the instance out of the table and returns it, so a caller can try to hand ownership
+    // back to script.
+    std::unique_ptr<AbstractFoo> take(int uid) {
+        auto it = foos_.find(uid);
+        if (it == foos_.end()) return nullptr;
+        auto out = std::move(it->second);
+        foos_.erase(it);
+        return out;
+    }
 
     // Triggers the abstract onStop() of the stored instance. The script
     // override may call stop() or stopDeferred() synchronously from inside
@@ -245,15 +254,14 @@ static auto const kBareFooMeta = jspp::binding::defClass<FooTrampoline>("BareFoo
 
 // Native implementation registered with the interface cast path; instances
 // are handed to start() as const references in the const-transfer guard case.
-static auto const kNativeFooMeta = jspp::binding::defClass<NativeFoo>("NativeFoo")
-                                       .ctor(nullptr)
-                                       .implements<AbstractFoo>()
-                                       .build();
+static auto const kNativeFooMeta =
+    jspp::binding::defClass<NativeFoo>("NativeFoo").ctor(nullptr).implements<AbstractFoo>().build();
 
 static auto const kManagerMeta = jspp::binding::defClass<FooManager>("FooManager")
                                      .ctor<>()
                                      .method("start", &FooManager::start)
                                      .method("stop", &FooManager::stop)
+                                     .method("take", &FooManager::take)
                                      .method("stopDeferred", &FooManager::stopDeferred)
                                      .method("has", &FooManager::has)
                                      .method("dispatch", &FooManager::dispatch)
@@ -281,10 +289,12 @@ void registerAll(jspp::Engine& engine) {
 void mountManager(jspp::Engine& engine, FooManager& manager) {
     engine.globalThis().set(
         jspp::String::newString("openManager"), //
-        jspp::Function::newFunction(jspp::binding::cpp_func(
-            [&manager]() -> FooManager& { return manager; }, //
-            jspp::binding::ReturnValuePolicy::kReference
-        ))
+        jspp::Function::newFunction(
+            jspp::binding::cpp_func(
+                [&manager]() -> FooManager& { return manager; }, //
+                jspp::binding::ReturnValuePolicy::kReference
+            )
+        )
     );
 }
 
@@ -438,6 +448,12 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: stop releases by 
 
 // ===========================================================================
 // 3. Post-transfer access rules
+//
+// Transferring through a std::unique_ptr parameter leaves the script wrapper as
+// a borrower: while C++ owns the instance the wrapper must keep working, and the
+// override must still be reachable. Once C++ destroys the instance, the wrapper
+// becomes stale and every bound entry point has to report it instead of reading
+// the freed object.
 // ===========================================================================
 
 TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-transfer access rules") {
@@ -457,6 +473,9 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-transfer acc
             globalThis.foo = f;
             return globalThis.manager.start(f);
         })();
+        // The bound native method unwraps the payload first. The script subclass
+        // shadows the native binding on the prototype chain, so the probe calls the
+        // native method explicitly with the wrapper as receiver.
         try { AbstractFoo.prototype.onTick.call(globalThis.foo, 1); globalThis.r1 = 'no-throw'; }
         catch (e) {
             globalThis.r1 = String(e.message).indexOf('Accessing destroyed instance') !== -1 ? 'expired' : 'other';
@@ -467,19 +486,46 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-transfer acc
         }
         globalThis.r3 = globalThis.foo.customInfo();
     )"));
+    int const uid = engine->evalScript(String::newString("globalThis.uid")).asNumber().getInt32();
 
-    // The bound native method unwraps the payload first; the holder was
-    // emptied by the ownership transfer, so unwrap must fail cleanly. The
-    // script subclass shadows the native binding on the prototype chain, so
-    // the probe calls the native method explicitly with the wrapper as
-    // receiver.
-    REQUIRE(evalStr(*engine, "globalThis.r1") == "expired");
-    // A second transfer attempt must be rejected instead of releasing a
-    // second time.
+    // Borrowed phase: the manager owns the instance, so reading through the wrapper is valid
+    // and the call reaches the script override.
+    REQUIRE(evalStr(*engine, "globalThis.r1") == "no-throw");
+    REQUIRE(evalStr(*engine, "globalThis.tickLog.join(',')") == "a:1");
+    // A second transfer attempt must be rejected instead of releasing a second time.
     REQUIRE(evalStr(*engine, "globalThis.r2") == "rejected");
-    // Plain script methods bypass the native wrapper entirely and keep
-    // working on the transferred object.
+    // Plain script methods bypass the native wrapper entirely.
     REQUIRE(evalStr(*engine, "globalThis.r3") == "custom-a");
+    REQUIRE(FooTrampoline::s_destroyed == 0);
+
+    // Destroying the instance runs the trampoline destructor, which invalidates the fixture.
+    REQUIRE(manager.stop(uid));
+    CHECK(FooTrampoline::s_destroyed == 1);
+
+    engine->evalScript(String::newString(R"(
+        try { AbstractFoo.prototype.onTick.call(globalThis.foo, 2); globalThis.r4 = 'no-throw'; }
+        catch (e) {
+            globalThis.r4 = String(e.message).indexOf('Accessing destroyed instance') !== -1 ? 'expired' : 'other';
+        }
+        try { globalThis.manager.start(globalThis.foo); globalThis.r5 = 'no-throw'; }
+        catch (e) {
+            globalThis.r5 = String(e.message).indexOf('Accessing destroyed instance') !== -1 ? 'expired' : 'other';
+        }
+        globalThis.r6 = globalThis.foo.customInfo();
+    )"));
+
+    // Stale phase: the wrapper object itself is still alive, so plain script members keep
+    // working, but every native entry point reports the destroyed instance instead of reading
+    // freed memory.
+    REQUIRE(evalStr(*engine, "globalThis.r4") == "expired");
+    REQUIRE(evalStr(*engine, "globalThis.r5") == "expired");
+    REQUIRE(evalStr(*engine, "globalThis.r6") == "custom-a");
+
+    // The keep-alive reference is released by the instance destructor, so dropping the script
+    // reference lets the wrapper go without touching the freed instance a second time.
+    engine->evalScript(String::newString("globalThis.foo = null;"));
+    runFullGc(*engine);
+    CHECK(FooTrampoline::s_destroyed == 1);
 }
 
 
@@ -515,17 +561,21 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: non-unique_ptr ho
     );
     engine->globalThis().set(
         String::newString("openRawFoo"),
-        Function::newFunction(jspp::binding::cpp_func(
-            [&rawFoo]() -> NativeFoo& { return rawFoo; }, //
-            binding::ReturnValuePolicy::kReference
-        ))
+        Function::newFunction(
+            jspp::binding::cpp_func(
+                [&rawFoo]() -> NativeFoo& { return rawFoo; }, //
+                binding::ReturnValuePolicy::kReference
+            )
+        )
     );
     engine->globalThis().set(
         String::newString("openConstFoo"),
-        Function::newFunction(jspp::binding::cpp_func(
-            [&constFoo]() -> NativeFoo const& { return constFoo; }, //
-            binding::ReturnValuePolicy::kReference
-        ))
+        Function::newFunction(
+            jspp::binding::cpp_func(
+                [&constFoo]() -> NativeFoo const& { return constFoo; }, //
+                binding::ReturnValuePolicy::kReference
+            )
+        )
     );
 
     engine->evalScript(String::newString("globalThis.manager = openManager();"));
@@ -637,7 +687,10 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - missing i
 // valid for the C++ caller after the virtual call returns.
 // ===========================================================================
 
-TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: deferred release inside the override keeps the frame valid") {
+TEST_CASE_METHOD(
+    TrampolineManagerFixture,
+    "TrampolineManager: deferred release inside the override keeps the frame valid"
+) {
     using namespace jspp;
     FooTrampoline::resetCounters();
     AbstractFoo::s_base_on_stop = 0;
@@ -696,7 +749,10 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: deferred release 
     CHECK(FooTrampoline::s_destroyed == 1);
 }
 
-TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: synchronous release inside the override unwinds cleanly") {
+TEST_CASE_METHOD(
+    TrampolineManagerFixture,
+    "TrampolineManager: synchronous release inside the override unwinds cleanly"
+) {
     using namespace jspp;
     FooTrampoline::resetCounters();
     AbstractFoo::s_base_on_stop = 0;
@@ -967,7 +1023,11 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: manager-held inst
     REQUIRE(FooTrampoline::s_destroyed == 1);
     engine->evalScript(String::newString("0"));
     runFullGc(*engine);
+    engine->evalScript(String::newString("0"));
+    runFullGc(*engine);
     REQUIRE(FooTrampoline::s_destroyed == 1);
+    // With the pin dropped and no script reference left, the wrapper itself is collected.
+    CHECK(evalStr(*engine, "String(globalThis.weakFoo.deref() === undefined)") == "true");
 }
 #endif
 
@@ -1092,4 +1152,140 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - virtual c
     CHECK(manager.dispatch(uid, 1));
     CHECK(FooTrampoline::s_destroyed == 0);
     REQUIRE_THROWS_AS(manager.describeUid(uid), Exception);
+}
+
+
+// ===========================================================================
+// 8. Round-trip identity
+//
+// Handing an instance back to script returns the wrapper that is already bound to
+// it, so the script subclass prototype chain and the properties assigned to the
+// object survive the trip. The reuse is limited to trampolines: a plain bound class
+// gets a fresh wrapper per call, which is what the second case pins.
+// ===========================================================================
+
+namespace {
+NativeFoo g_roundTripFoo;
+} // namespace
+
+TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: round trip returns the bound wrapper") {
+    using namespace jspp;
+    FooTrampoline::resetCounters();
+
+    FooManager  manager;
+    EngineScope scope{engine.get()};
+    registerAll(*engine);
+    mountManager(*engine, manager);
+    // A reference-returning accessor: the policy keeps the fixture borrowing, which is the shape the
+    // identity lookup applies to.
+    engine->globalThis().set(
+        jspp::String::newString("refOf"), //
+        jspp::Function::newFunction(
+            jspp::binding::cpp_func(
+                [&manager](int uid) -> AbstractFoo& { return *manager.peek(uid); }, //
+                jspp::binding::ReturnValuePolicy::kReference
+            )
+        )
+    );
+
+    engine->evalScript(String::newString(kScriptSetup));
+    engine->evalScript(String::newString(R"(
+        globalThis.f = new MyFoo('a');
+        globalThis.f.marker = 'dyn';
+        globalThis.uid = globalThis.manager.start(globalThis.f);
+        globalThis.back = refOf(globalThis.uid);
+        globalThis.again = refOf(globalThis.uid);
+        globalThis.same = globalThis.back === globalThis.f;
+        globalThis.againSame = globalThis.again === globalThis.f;
+        globalThis.kept = globalThis.back.marker;
+        globalThis.info = globalThis.back.customInfo();
+        globalThis.proto = globalThis.back instanceof MyFoo;
+        globalThis.jumped = AbstractFoo.prototype.describe.call(globalThis.back);
+    )"));
+
+    int const uid = engine->evalScript(String::newString("globalThis.uid")).asNumber().getInt32();
+    REQUIRE(uid > 0);
+
+    REQUIRE(evalStr(*engine, "String(globalThis.same)") == "true");
+    REQUIRE(evalStr(*engine, "String(globalThis.againSame)") == "true");
+    // The dynamic property and the subclass prototype are still there because it is the same object.
+    REQUIRE(evalStr(*engine, "globalThis.kept") == "dyn");
+    CHECK(evalStr(*engine, "String(globalThis.proto)") == "true");
+    CHECK(evalStr(*engine, "globalThis.info") == "custom-a");
+    // A native call on the returned wrapper jumps back into the subclass override.
+    CHECK(evalStr(*engine, "globalThis.jumped") == "a-desc");
+    // And C++ calling the virtual reaches the same override.
+    CHECK(manager.describeUid(uid) == "a-desc");
+
+    engine->evalScript(String::newString("globalThis.f = null; globalThis.back = null; globalThis.again = null;"));
+    runFullGc(*engine);
+    // The manager owns the instance, so nothing is released by dropping the script references.
+    CHECK(FooTrampoline::s_destroyed == 0);
+}
+
+TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: plain class gets a fresh wrapper") {
+    using namespace jspp;
+
+    EngineScope scope{engine.get()};
+    engine->registerClass(kNativeFooMeta);
+    engine->globalThis().set(
+        jspp::String::newString("nativeRef"), //
+        jspp::Function::newFunction(
+            jspp::binding::cpp_func(
+                []() -> NativeFoo& { return g_roundTripFoo; }, //
+                jspp::binding::ReturnValuePolicy::kReference
+            )
+        )
+    );
+
+    engine->evalScript(String::newString(R"(
+        globalThis.a = nativeRef();
+        globalThis.b = nativeRef();
+        globalThis.same = globalThis.a === globalThis.b;
+    )"));
+
+    // No trampoline binding exists for this class, so each call wraps the object on its own.
+    CHECK(evalStr(*engine, "String(globalThis.same)") == "false");
+}
+
+
+// ===========================================================================
+// 9. Giving ownership back to a bound instance
+//
+// A script-created instance is bound to its wrapper from the moment it exists.
+// Returning it to script as std::unique_ptr would either create a second
+// wrapper or delete the object behind the first one, so the conversion raises.
+// ===========================================================================
+
+TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: second ownership transfer is rejected") {
+    using namespace jspp;
+    FooTrampoline::resetCounters();
+
+    FooManager  manager;
+    EngineScope scope{engine.get()};
+    registerAll(*engine);
+    mountManager(*engine, manager);
+
+    engine->evalScript(String::newString(kScriptSetup));
+    engine->evalScript(String::newString(R"(
+        globalThis.foo = new MyFoo('a');
+        globalThis.uid = globalThis.manager.start(globalThis.foo);
+        globalThis.msg = 'none';
+        try { globalThis.back = globalThis.manager.take(globalThis.uid); }
+        catch (e) { globalThis.msg = String(e.message); }
+    )"));
+
+    // The instance already has a wrapper, so it cannot be handed back as std::unique_ptr.
+    REQUIRE(evalStr(*engine, "globalThis.msg").find("already has a script wrapper") != std::string::npos);
+    // The rejected unique_ptr destroyed the instance, and the wrapper reports it.
+    CHECK(FooTrampoline::s_destroyed == 1);
+    engine->evalScript(String::newString(R"(
+        try { AbstractFoo.prototype.onTick.call(globalThis.foo, 3); globalThis.r = 'no-throw'; }
+        catch (e) {
+            globalThis.r = String(e.message).indexOf('Accessing destroyed instance') !== -1 ? 'expired' : 'other';
+        }
+    )"));
+    CHECK(evalStr(*engine, "globalThis.r") == "expired");
+    int const uid = engine->evalScript(String::newString("globalThis.uid")).asNumber().getInt32();
+    CHECK_FALSE(manager.has(uid));
 }
