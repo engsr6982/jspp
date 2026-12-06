@@ -485,6 +485,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-transfer acc
             globalThis.r2 = String(e.message).indexOf('Cannot transfer ownership') !== -1 ? 'rejected' : 'other';
         }
         globalThis.r3 = globalThis.foo.customInfo();
+        globalThis.alive = globalThis.foo.$isDestroyed();
     )"));
     int const uid = engine->evalScript(String::newString("globalThis.uid")).asNumber().getInt32();
 
@@ -496,6 +497,9 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-transfer acc
     REQUIRE(evalStr(*engine, "globalThis.r2") == "rejected");
     // Plain script methods bypass the native wrapper entirely.
     REQUIRE(evalStr(*engine, "globalThis.r3") == "custom-a");
+    // The rejected second transfer must leave the borrowed instance valid, so the state probe
+    // reports false.
+    REQUIRE(evalStr(*engine, "String(globalThis.alive)") == "false");
     REQUIRE(FooTrampoline::s_destroyed == 0);
 
     // Destroying the instance runs the trampoline destructor, which invalidates the fixture.
@@ -512,6 +516,10 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-transfer acc
             globalThis.r5 = String(e.message).indexOf('Accessing destroyed instance') !== -1 ? 'expired' : 'other';
         }
         globalThis.r6 = globalThis.foo.customInfo();
+        // The state probe answers without a try block and reports the destroyed object.
+        globalThis.dead = globalThis.foo.$isDestroyed();
+        try { AbstractFoo.prototype.$isDestroyed.call({}); globalThis.badReceiver = 'no-throw'; }
+        catch (e) { globalThis.badReceiver = 'threw'; }
     )"));
 
     // Stale phase: the wrapper object itself is still alive, so plain script members keep
@@ -520,6 +528,10 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-transfer acc
     REQUIRE(evalStr(*engine, "globalThis.r4") == "expired");
     REQUIRE(evalStr(*engine, "globalThis.r5") == "expired");
     REQUIRE(evalStr(*engine, "globalThis.r6") == "custom-a");
+    // Stale wrapper: the probe reports true instead of raising, and an unrelated receiver is
+    // rejected.
+    REQUIRE(evalStr(*engine, "String(globalThis.dead)") == "true");
+    REQUIRE(evalStr(*engine, "globalThis.badReceiver") == "threw");
 
     // The keep-alive reference is released by the instance destructor, so dropping the script
     // reference lets the wrapper go without touching the freed instance a second time.

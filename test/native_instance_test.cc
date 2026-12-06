@@ -121,8 +121,9 @@ struct FactoryTestFixture {
         engine->registerClass(WidgetMeta);
         engine->globalThis().set(
             String::newString("getWidgetRef"),
-            Function::newFunction(binding::cpp_func([this]() -> Widget& { return widget; },
-                                                    ReturnValuePolicy::kReferencePersistent))
+            Function::newFunction(
+                binding::cpp_func([this]() -> Widget& { return widget; }, ReturnValuePolicy::kReferencePersistent)
+            )
         );
         engine->globalThis().set(
             String::newString("makeWidget"),
@@ -152,20 +153,24 @@ TEST_CASE_METHOD(FactoryTestFixture, "NativeInstanceFactory: specialization is u
     CHECK(engine->evalScript(String::newString("getWidgetRef().getValue()")).asNumber().getInt32() == 7);
 
     // 其它策略走默认实现（兜底生效）-> PointerNativeInstance，接管所有权
-    auto owned = engine->evalScript(String::newString("new Widget(11)")).asObject();
+    auto owned        = engine->evalScript(String::newString("new Widget(11)")).asObject();
     auto ownedPayload = engine->getInstancePayload(owned);
     REQUIRE(ownedPayload != nullptr);
     CHECK(dynamic_cast<TrackingInstance*>(&ownedPayload->getHolder()) == nullptr);
     CHECK(ownedPayload->getHolder().is_owned() == true);
 }
 
-TEST_CASE_METHOD(FactoryTestFixture, "NativeInstanceFactory: const-qualified static type hits the same specialization") {
+TEST_CASE_METHOD(
+    FactoryTestFixture,
+    "NativeInstanceFactory: const-qualified static type hits the same specialization"
+) {
     EngineScope scope{engine.get()};
 
     engine->globalThis().set(
         String::newString("getWidgetConstRef"),
-        Function::newFunction(binding::cpp_func([this]() -> Widget const& { return widget; },
-                                                ReturnValuePolicy::kReferencePersistent))
+        Function::newFunction(
+            binding::cpp_func([this]() -> Widget const& { return widget; }, ReturnValuePolicy::kReferencePersistent)
+        )
     );
 
     // 静态类型带 const: 修复前按 const Widget 查工厂, 落到默认实现 -> PointerNativeInstance (裸指针 holder)
@@ -212,6 +217,26 @@ TEST_CASE_METHOD(FactoryTestFixture, "NativeInstanceFactory: raw pointer transfe
 
     // 空指针留给 JS 侧 null
     CHECK(binding::detail::takeNativeInstance<TrackingInstance>(static_cast<TrackingInstance*>(nullptr)) == nullptr);
+}
+
+TEST_CASE_METHOD(FactoryTestFixture, "NativeInstance: $isDestroyed reports the carrier state") {
+    EngineScope scope{engine.get()};
+
+    // Live carriers report false, whether the instance is created from script (value carrier) or
+    // returned as a prebuilt carrier.
+    CHECK(engine->evalScript(String::newString("new Widget(11).$isDestroyed() === false")).asBoolean().getValue());
+    CHECK(engine->evalScript(String::newString("makeWidget(42).$isDestroyed() === false")).asBoolean().getValue());
+
+    // A receiver that is not an instance of a registered class is rejected.
+    CHECK(engine
+              ->evalScript(String::newString(R"(
+        (function () {
+            try { Widget.prototype.$isDestroyed.call({}); return false; }
+            catch (e) { return true; }
+        })()
+    )"))
+              .asBoolean()
+              .getValue());
 }
 
 } // namespace

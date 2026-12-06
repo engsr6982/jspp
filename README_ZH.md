@@ -336,6 +336,16 @@ struct NativeInstanceFactory<MyType> {
 
 返回 `std::unique_ptr` 表示转移所有权，返回空指针就是 JS 里的 `null`；裸指针同样按所有权转移处理（与 jspp 对指针的一贯规则一致）。`shared_ptr`、引用和值没有明确的所有权语义，而承载实例只能由一个包装器持有，所以这几种写法在编译期就会被拒绝。
 
+#### 实例状态
+
+已注册类的每个包装对象都带有 `$isDestroyed()`。底层 C++ 对象已经失效时返回 `true`（例如移交后 C++ 销毁了实例），否则返回 `false`。僵尸包装对象可以直接判断，不需要 `try`。接收者不是已注册类的实例时抛 `TypeError`。该名字保留：同名的方法绑定会被它覆盖。
+
+```js
+if (plugin.$isDestroyed()) {
+    // C++ 对象已销毁
+}
+```
+
 #### 只按引用暴露的类型
 
 有些类型无法在任意 TU 中完成析构、拷贝或移动 —— 典型例子是析构函数在 `Impl` 不完整处生成的 pImpl 类。`std::is_destructible`、`std::is_copy_constructible` 这类 trait 只看声明，判断不出来，所以需要显式声明：

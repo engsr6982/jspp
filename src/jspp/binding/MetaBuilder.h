@@ -523,6 +523,17 @@ public:
             }
         }
 
+        if constexpr (isInstanceClass) {
+            // Reports whether the carried object is still alive. Appended last so the reserved name
+            // wins over a method binding that happens to reuse it.
+            instanceFunctions_.emplace_back(
+                "$isDestroyed",
+                [](InstancePayload& payload, Arguments const&) -> Local<Value> {
+                    return Boolean::newBoolean(payload.getHolder().is_expired());
+                }
+            );
+        }
+
         return ClassMeta{
             std::move(name_),
             StaticMemberMeta{std::move(staticProperty_), std::move(staticFunctions_)},

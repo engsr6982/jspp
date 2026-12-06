@@ -107,10 +107,15 @@ public:
 
     void* release_ownership() override {
         if constexpr (traits::is_unique_ptr_v<Holder>) {
+            // A repeated transfer keeps the borrowed state; the failed attempt must not invalidate
+            // the object that C++ still owns.
+            if (value_ == nullptr) {
+                return nullptr;
+            }
             // Read the trampoline before the release. The address is kept only when a trampoline can
             // report the destruction of the object.
             auto* trampoline = get_trampoline();
-            if (trampoline != nullptr && value_ != nullptr) {
+            if (trampoline != nullptr) {
                 trampoline->pinScriptThis();
             } else {
                 most_derived_ptr_ = nullptr;

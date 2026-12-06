@@ -338,6 +338,16 @@ A bound function may return a carrier instance directly. jspp will not wrap it a
 
 Returning a `std::unique_ptr` transfers ownership, and a null pointer becomes JS `null`; a raw pointer is treated as an ownership transfer as well, the same rule jspp applies to pointers elsewhere. `shared_ptr`, references and values carry no unambiguous ownership, and since a carrier is owned by exactly one wrapper, those forms are rejected at compile time.
 
+#### Instance state
+
+Every wrapper of a registered class exposes `$isDestroyed()`. It returns `true` once the carried C++ object is no longer valid, for example after C++ destroyed a transferred instance, and `false` otherwise. A stale wrapper can be checked without a `try` block. The method raises a `TypeError` when the receiver is not an instance of a registered class. The name is reserved: a method binding with the same name is shadowed by this one.
+
+```js
+if (plugin.$isDestroyed()) {
+    // the C++ object is gone
+}
+```
+
 #### Reference-only Types
 
 Some types cannot be destroyed, copied or moved in every translation unit — a pImpl class whose destructor is generated where `Impl` is incomplete is the usual example. The usual traits (`std::is_destructible`, `std::is_copy_constructible`, …) only look at declarations, so they cannot detect this. Declare it instead:
