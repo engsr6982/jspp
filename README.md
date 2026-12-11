@@ -261,11 +261,11 @@ void main() {
 
 The side that owns the instance decides how long a script override stays reachable from C++.
 
-| How the instance reaches C++ | The override stays reachable while |
-|---|---|
-| Script keeps the instance | the script reference exists |
-| `std::unique_ptr` parameter, ownership transferred | the C++ side holds the instance |
-| `std::shared_ptr` parameter, instance shared | any C++ reference exists |
+| How the instance reaches C++                       | The override stays reachable while |
+| -------------------------------------------------- | ---------------------------------- |
+| Script keeps the instance                          | the script reference exists        |
+| `std::unique_ptr` parameter, ownership transferred | the C++ side holds the instance    |
+| `std::shared_ptr` parameter, instance shared       | any C++ reference exists           |
 
 A trampoline instance that returns to script while a wrapper is bound returns that wrapper: the subclass prototype chain and the properties stored on the object survive. This holds for references, pointers and interface-typed `std::shared_ptr`. Copies and moves create a new object and a new wrapper. Returning a trampoline instance that already has a wrapper as `std::unique_ptr` raises, because the transfer cannot be merged with the existing wrapper.
 
@@ -344,7 +344,7 @@ Every wrapper of a registered class exposes `$isDestroyed()`. It returns `true` 
 
 ```js
 if (plugin.$isDestroyed()) {
-    // the C++ object is gone
+  // the C++ object is gone
 }
 ```
 
@@ -425,6 +425,8 @@ jspp then instantiates no ownership path for the type: the wrapper is always a n
 | `std::unique_ptr<T, Deleter>` | `T` (Script Instance)²                          | `T` (Script Instance)                                    |
 | `std::reference_wrapper<T>`   | `T` (Script Instance)                           | `T` (Script Instance)                                    |
 | `std::filesystem::path`       | `String`                                        | `String`                                                 |
+| `std::unordered_set<T>`       | `Array<T>`                                      | `Array<T>`                                               |
+| `std::array<T, N>`            | `Array<T>` (Fixed Size Array)                   | `Array<T>` (Fixed Size Array)                            |
 
 Integers follow C++ implicit conversion semantics: a script `number` is accepted for any integer parameter and its fractional part is truncated the way `static_cast` would, while a value that is not finite, falls outside the target type's range, or is negative for an unsigned target raises a `TypeError`. 64-bit integers travel as `BigInt` (values beyond 2^53 survive the round trip) and `BigInt` input is range-checked the same way; a `BigInt` is not accepted for a floating point parameter.
 

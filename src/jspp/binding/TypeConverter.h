@@ -15,6 +15,7 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -22,6 +23,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <unordered_set>
 #include <variant>
 
 namespace jspp::binding {
@@ -475,6 +477,33 @@ struct TypeConverter<std::vector<T>> {
     }
 };
 
+template <typename T, size_t N>
+struct TypeConverter<std::array<T, N>> {
+    static_assert(HasTypeConverter_v<T>, "Cannot convert std::array to Array; type T has no TypeConverter");
+
+    using type = std::array<T, N>;
+
+    static Local<Value> toJs(type const& value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
+        auto array = Array::newArray(N);
+        for (std::size_t i = 0; i < N; ++i) {
+            array.set(i, binding::toJs(value[i]));
+        }
+        return array;
+    }
+    static type toCpp(Local<Value> const& value) {
+        auto array = value.asArray();
+        if (array.length() != N) {
+            throw Exception{"Invalid argument type, expected array with " + std::to_string(N) + " elements"};
+        }
+
+        type result;
+        for (std::size_t i = 0; i < N; ++i) {
+            result[i] = binding::toCpp<T>(array[i]);
+        }
+        return result;
+    }
+};
+
 template <typename K, typename V>
     requires concepts::StringLike<K> // JavaScript only supports string keys
 struct TypeConverter<std::unordered_map<K, V>> {
@@ -496,6 +525,33 @@ struct TypeConverter<std::unordered_map<K, V>> {
         std::unordered_map<K, V> result;
         for (auto const& key : keys) {
             result[key.getValue()] = binding::toCpp<V>(object.get(key));
+        }
+        return result;
+    }
+};
+
+template <typename T>
+struct TypeConverter<std::unordered_set<T>> {
+    static_assert(HasTypeConverter_v<T>, "Cannot convert std::unordered_set to Array; type T has no TypeConverter");
+
+    using type = std::unordered_set<T>;
+
+    static Local<Value> toJs(type const& value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
+        auto array = Array::newArray(value.size());
+
+        std::size_t i = 0;
+        for (auto const& elem : value) {
+            array.set(i++, binding::toJs(elem));
+        }
+        return array;
+    }
+    static type toCpp(Local<Value> const& value) {
+        auto array = value.asArray();
+
+        type result;
+        result.reserve(array.length());
+        for (std::size_t i = 0; i < array.length(); ++i) {
+            result.insert(binding::toCpp<T>(array[i]));
         }
         return result;
     }

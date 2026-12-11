@@ -5,6 +5,7 @@
 
 
 #include "catch2/catch_test_macros.hpp"
+#include "jspp/core/Value.h"
 #include <catch2/catch_approx.hpp>
 
 #include <cmath>
@@ -174,6 +175,32 @@ TEST_CASE("TypeConverter full test") {
     REQUIRE(cpp_nested[0] == 1);
     REQUIRE(!cpp_nested[1].has_value());
     REQUIRE(cpp_nested[2] == 3);
+
+
+    // ----------------------------
+    // std::unordered_set
+    // ----------------------------
+    std::unordered_set<int> set    = {1, 2, 3};
+    auto                    js_set = toJs(set);
+    REQUIRE(js_set.isArray());
+    auto cpp_set = toCpp<std::unordered_set<int>>(js_set);
+    REQUIRE(cpp_set == set);
+
+    // ----------------------------
+    // std::array<T, N>
+    // ----------------------------
+    std::array<int, 3> arr    = {1, 2, 3};
+    auto               js_arr = toJs(arr);
+    REQUIRE(js_arr.isArray());
+    auto cpp_arr = toCpp<std::array<int, 3>>(js_arr);
+    REQUIRE(cpp_arr == arr);
+
+    {
+        auto arr = jspp::Array::newArray(2);
+        arr.set(0, jspp::Number::newNumber(1));
+        arr.set(1, jspp::Number::newNumber(2));
+        REQUIRE_THROWS((void)toCpp<std::array<int, 3>>(arr));
+    }
 }
 
 
@@ -312,20 +339,19 @@ struct FormLike {
 
 FormLike formInstance;
 
-auto FormLikeMeta = jspp::binding::defClass<FormLike>("FormLike")
-                        .ctor(nullptr)
-                        .method(
-                            "append",
-                            static_cast<FormLike& (FormLike::*)(std::string const&, std::function<void(int)>)>(
-                                &FormLike::append
-                            ),
-                            static_cast<FormLike& (FormLike::*)(std::string const&,
-                                                                std::string const&,
-                                                                std::string const&,
-                                                                std::function<void(int)>)>(&FormLike::append)
-                        )
-                        .method("callback", &FormLike::callback)
-                        .build();
+auto FormLikeMeta =
+    jspp::binding::defClass<FormLike>("FormLike")
+        .ctor(nullptr)
+        .method(
+            "append",
+            static_cast<FormLike& (FormLike::*)(std::string const&, std::function<void(int)>)>(&FormLike::append),
+            static_cast<FormLike& (FormLike::*)(std::string const&,
+                                                std::string const&,
+                                                std::string const&,
+                                                std::function<void(int)>)>(&FormLike::append)
+        )
+        .method("callback", &FormLike::callback)
+        .build();
 
 } // namespace
 

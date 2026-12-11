@@ -259,11 +259,11 @@ void main() {
 
 谁持有实例，就决定脚本覆盖能被 C++ 调用多久。
 
-| 实例怎么到 C++ 手里 | 脚本覆盖在什么时候可达 |
-|---|---|
-| 脚本自己持有（不移交） | 脚本引用存在期间 |
-| `std::unique_ptr` 形参，移交所有权 | C++ 侧持有实例期间 |
-| `std::shared_ptr` 形参，共享实例 | 任意 C++ 引用存在期间 |
+| 实例怎么到 C++ 手里                | 脚本覆盖在什么时候可达 |
+| ---------------------------------- | ---------------------- |
+| 脚本自己持有（不移交）             | 脚本引用存在期间       |
+| `std::unique_ptr` 形参，移交所有权 | C++ 侧持有实例期间     |
+| `std::shared_ptr` 形参，共享实例   | 任意 C++ 引用存在期间  |
 
 跳板实例传回脚本时，如果它已经绑定过包装对象，返回的就是那个包装对象：子类原型链和挂在对象上的属性都保留。引用、指针和接口类型的 `std::shared_ptr` 都适用。拷贝和移动会产生新对象和新包装对象。已有包装对象的跳板实例用 `std::unique_ptr` 交回来会抛异常，因为所有权移交无法与现有包装对象合并。
 
@@ -342,7 +342,7 @@ struct NativeInstanceFactory<MyType> {
 
 ```js
 if (plugin.$isDestroyed()) {
-    // C++ 对象已销毁
+  // C++ 对象已销毁
 }
 ```
 
@@ -423,6 +423,8 @@ constexpr bool isReferenceOnlyType<MyType> = true;
 | `std::unique_ptr<T, Deleter>` | `T` (脚本实例)²                                | `T` (脚本实例)                                          |
 | `std::reference_wrapper<T>`   | `T` (脚本实例)                                 | `T` (脚本实例)                                          |
 | `std::filesystem::path`       | `String`                                       | `String`                                                |
+| `std::unordered_set<T>`       | `Array<T>`                                     | `Array<T>`                                              |
+| `std::array<T, N>`            | `Array<T>` (定长数组)                          | `Array<T>` (定长数组)                                   |
 
 整数转换遵循 C++ 的隐式转换语义：脚本传 `number` 给任意整型参数都接受，小数部分按 `static_cast` 的方式截断；不是有限数、超出目标类型范围、或传给无符号类型却是负数时抛 `TypeError`。64 位整数以 `BigInt` 传递（超过 2^53 的值往返不丢精度），`BigInt` 输入同样做范围检查；`BigInt` 不接受给浮点参数。
 
