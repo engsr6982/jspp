@@ -670,17 +670,21 @@ struct TypeConverter<std::shared_ptr<T>> {
 
     template <typename U>
     static Local<Value> toJs(U&& value, ReturnValuePolicy policy, Local<Value> parent) {
-        // A control block the caller created cannot hold the script reference, so the override
-        // would end as soon as script drops its wrapper. In the toCpp direction below jspp creates
-        // the block itself.
-        // TODO: A bound instance is safe to return because the wrapper lookup below handles it; this
-        // check rejects that round trip as well. Narrow it once a bound instance can be told apart
-        // from a host-created one at compile time.
+        // A trampoline that derives enable_shared_from_this keeps its first owner block invisible to
+        // enable_shared_from_this; the keep-alive block created at the conversion registers instead.
+        // A caller-created block registers itself, so a wrapper bound from it would lose the override
+        // once script drops its reference. A trampoline without enable_shared_from_this takes the
+        // caller-created block as the carrier: jspp still creates its own keep-alive block at the
+        // first pass to C++.
+        // TODO: A bound instance is safe to return because the wrapper lookup inside the converter
+        // handles it; this check rejects that round trip as well. Narrow it once a bound instance can
+        // be told apart from a host-created one at runtime.
         static_assert(
-            !is_trampoline_v<T>,
-            "A std::shared_ptr of a trampoline class cannot be returned to script. jspp cannot attach "
-            "the script reference to a control block it did not create. Return T& or T*, or transfer "
-            "with std::unique_ptr."
+            !is_trampoline_v<T> || !traits::EnableSharedFromThisTraits<std::remove_cv_t<T>>::declares_esft,
+            "A std::shared_ptr of a trampoline class that derives std::enable_shared_from_this cannot be "
+            "returned to script. jspp has to build the owner blocks so enable_shared_from_this stays tied "
+            "to the keep-alive. Return T& or T*, transfer with std::unique_ptr, or drop "
+            "enable_shared_from_this."
         );
         return TypeConverter<T>::template toJs<U>(std::forward<U>(value), policy, parent);
     }
@@ -1166,7 +1170,7 @@ std::pair<GetterCallback, SetterCallback> wrapStaticMember(Ty&& member, ReturnVa
 }
 
 
-template <typename C, typename... Args>
+template <typename C, typename Holder = void, typename... Args>
 ConstructorCallback wrapConstructor() {
     return [](Arguments const& args) -> std::unique_ptr<NativeInstance> {
         constexpr size_t N = sizeof...(Args);
@@ -1176,7 +1180,7 @@ ConstructorCallback wrapConstructor() {
                 "Class C must have a no-argument constructor; otherwise, a constructor must be specified."
             );
             if (args.length() != 0) return nullptr; // Parameter mismatch
-            return factory::newNativeInstanceFor<C>();
+            return factory::newNativeInstanceFor<C, Holder>();
 
         } else {
             if (args.length() != N) return nullptr; // Parameter mismatch
@@ -1186,7 +1190,9 @@ ConstructorCallback wrapConstructor() {
             auto parameters = ConvertArgsToTuple<Tuple>(args, std::make_index_sequence<N>());
             return std::apply(
                 [](auto&&... unpackedArgs) {
-                    return factory::newNativeInstanceFor<C>(std::forward<decltype(unpackedArgs)>(unpackedArgs)...);
+                    return factory::newNativeInstanceFor<C, Holder>(
+                        std::forward<decltype(unpackedArgs)>(unpackedArgs)...
+                    );
                 },
                 std::move(parameters)
             );
@@ -1194,7 +1200,7 @@ ConstructorCallback wrapConstructor() {
     };
 }
 
-template <typename F>
+template <typename Holder = void, typename F>
 ConstructorCallback wrapConstructorFactory(F&& factory) {
     if constexpr (traits::isConstructorCallback_v<F>) {
         return std::forward<F>(factory);
@@ -1203,23 +1209,44 @@ ConstructorCallback wrapConstructorFactory(F&& factory) {
             using Trait = traits::FunctionTraits<std::decay_t<F>>;
             using Tuple = typename Trait::ArgsTuple;
             using R     = typename Trait::ReturnType;
+            using RC    = std::remove_cvref_t<R>;
 
             constexpr auto count = Trait::ArgsCount;
 
             static_assert(
-                traits::is_unique_ptr_v<R> || traits::is_shared_ptr_v<R>,
+                traits::is_unique_ptr_v<RC> || traits::is_shared_ptr_v<RC>,
                 "Constructor factory must return a std::unique_ptr<T> or std::shared_ptr<T>"
             );
-            // The factory builds the reference that owns the instance. A trampoline returned as
-            // std::shared_ptr would carry a control block jspp cannot attach a script reference to.
-            // TODO: revisit together with the return-direction check above; both guard the same
-            // limitation.
+
+            using Element               = std::remove_cv_t<typename traits::detail::ElementTypeExtractor<RC>::type>;
+            constexpr bool sharedReturn = traits::is_shared_ptr_v<RC>;
+            constexpr bool trampoline   = is_trampoline_v<Element>;
+            constexpr bool esft         = traits::EnableSharedFromThisTraits<Element>::declares_esft;
+
+            if constexpr (!std::is_void_v<Holder>) {
+                static_assert(
+                    (traits::is_shared_ptr_v<Holder> && sharedReturn)
+                        || (traits::is_unique_ptr_v<Holder> && !sharedReturn),
+                    "The constructor factory must return the holder declared on the class: std::shared_ptr "
+                    "for a std::shared_ptr<T> holder, std::unique_ptr for a std::unique_ptr<T> holder"
+                );
+            }
+
+            // The first owner block of an enable_shared_from_this trampoline must stay invisible to
+            // enable_shared_from_this, so a shared_from_this reference carries the script keep-alive.
+            // A block created by the factory registers itself and does not.
             static_assert(
-                !traits::is_shared_ptr_v<std::remove_cvref_t<R>>
-                    || !is_trampoline_v<typename traits::detail::ElementTypeExtractor<std::remove_cvref_t<R>>::type>,
-                "A constructor factory of a trampoline class must return std::unique_ptr. jspp cannot "
-                "attach the script reference to a std::shared_ptr control block it did not create. "
-                "Return std::unique_ptr, or construct the instance in script."
+                !(sharedReturn && trampoline && esft),
+                "A constructor factory of an enable_shared_from_this trampoline cannot return "
+                "std::shared_ptr. jspp has to build the first owner block so it stays invisible to "
+                "enable_shared_from_this. Construct with .ctor<Args...>() instead."
+            );
+
+            // The class-level holder keeps every constructor of a trampoline on one carrier kind.
+            static_assert(
+                !(sharedReturn && trampoline && std::is_void_v<Holder>),
+                "A constructor factory of a trampoline can return std::shared_ptr only when the class "
+                "declares that holder: defClass<T, std::shared_ptr<T>>(...)"
             );
 
             if (args.length() != count) return nullptr; // Parameter mismatch

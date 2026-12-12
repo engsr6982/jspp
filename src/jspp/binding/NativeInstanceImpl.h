@@ -603,7 +603,13 @@ std::unique_ptr<NativeInstance> newNativeInstanceFrom(Holder&& inst) {
     }
 }
 
-template <typename T, typename... Args>
+/**
+ * @brief Constructs T and returns a carrier that holds it as Holder declares.
+ * @tparam T The value type to construct.
+ * @tparam Holder std::unique_ptr<T> or std::shared_ptr<T>. void keeps the default rule:
+ *         std::shared_ptr<T> when T derives enable_shared_from_this, std::unique_ptr<T> otherwise.
+ */
+template <typename T, typename Holder = void, typename... Args>
 std::unique_ptr<NativeInstance> newNativeInstanceFor(Args&&... args)
     requires std::constructible_from<T, Args...> && (!std::is_base_of_v<NativeInstance, T>)
 {
@@ -611,18 +617,25 @@ std::unique_ptr<NativeInstance> newNativeInstanceFor(Args&&... args)
         !std::is_base_of_v<NativeInstance, T>,
         "T is the value type to wrap; use newNativeInstanceFrom for NativeInstance subclasses"
     );
+    static_assert(
+        std::is_void_v<Holder> || std::is_same_v<Holder, std::unique_ptr<T>>
+            || std::is_same_v<Holder, std::shared_ptr<T>>,
+        "Holder must be void (default rule), std::unique_ptr<T>, or std::shared_ptr<T>"
+    );
 
     assert_enable_shared_from_this<T>();
 
     using trait = traits::EnableSharedFromThisTraits<T>;
-    if constexpr (isInlineOptimizable_v<T> && !trait::declares_esft) {
-        // SOO: small value types are constructed in place inside ValueNativeInstance, without the
-        // customization factory.
-        T*   unused  = nullptr;
-        auto resolve = traits::detail::resolveCastSource<T>(unused);
-        return std::make_unique<ValueNativeInstance<T>>(resolve.meta, std::forward<Args>(args)...);
-    } else if constexpr (trait::declares_esft) {
-        if constexpr (is_trampoline_v<T>) {
+    static_assert(
+        !(traits::is_unique_ptr_v<Holder> && trait::declares_esft),
+        "std::unique_ptr cannot be used with enable_shared_from_this; declare std::shared_ptr<T> "
+        "as the holder"
+    );
+
+    constexpr bool sharedOwner = traits::is_shared_ptr_v<Holder> || (std::is_void_v<Holder> && trait::declares_esft);
+
+    if constexpr (sharedOwner) {
+        if constexpr (is_trampoline_v<T> && trait::declares_esft) {
             // The owner block is built through a void pointer so it does not register with
             // enable_shared_from_this. Registration is left to the keep-alive block created at the
             // first std::shared_ptr conversion, and references the class derives from itself then
@@ -637,6 +650,12 @@ std::unique_ptr<NativeInstance> newNativeInstanceFor(Args&&... args)
         }
         auto inst = std::make_shared<T>(std::forward<Args>(args)...);
         return newNativeInstanceFrom(std::move(inst));
+    } else if constexpr (std::is_void_v<Holder> && isInlineOptimizable_v<T>) {
+        // SOO: small value types are constructed in place inside ValueNativeInstance, without the
+        // customization factory.
+        T*   unused  = nullptr;
+        auto resolve = traits::detail::resolveCastSource<T>(unused);
+        return std::make_unique<ValueNativeInstance<T>>(resolve.meta, std::forward<Args>(args)...);
     } else {
         auto inst = std::make_unique<T>(std::forward<Args>(args)...);
         return newNativeInstanceFrom(std::move(inst));

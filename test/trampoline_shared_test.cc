@@ -7,6 +7,11 @@
 // invisible to enable_shared_from_this, so the block built at the first pass to C++ registers
 // instead; references the class derives from itself then also keep the wrapper alive.
 //
+// The shared carrier comes from one of two places. SharedTramp derives enable_shared_from_this, so
+// the binding infers the shared carrier. PlainSharedTramp does not derive it and declares the
+// holder with defClass<T, std::shared_ptr<T>>(...). A declared holder also lets a constructor
+// factory return std::make_shared, which a trampoline without a declared holder cannot.
+//
 // Case groups, against the trampoline lifecycle truth table under docs/goal/:
 // 1. Script-owned instance: the override is reachable and the pair is released once the script
 //    reference is gone, with no keep-alive involved.
@@ -23,11 +28,16 @@
 //    flow, so a late release cannot corrupt it. Runs in a child process.
 // 7. Conversion guards: a null argument converts to an empty reference, and a trampoline owned by
 //    a unique holder reports that no shared owner exists instead of handing out a borrowed alias.
+// 8. Declared shared holder without enable_shared_from_this: construction, the trampoline and
+//    interface parameter types, a constructor factory returning std::make_shared, the shared_ptr
+//    return reusing the bound wrapper, and the rejected unique transfer.
 //
 // Compile-time fences are asserted by static_assert in binding/TypeConverter.h and cannot be pinned
 // by a runtime case. The rejected shapes are kept here as documentation:
-//   - a bound method or property returning std::shared_ptr<SharedTramp>;
-//   - a function passed to .ctor() that returns std::shared_ptr<SharedTramp>.
+//   - a bound method or property returning std::shared_ptr<SharedTramp> (it derives
+//     enable_shared_from_this);
+//   - a function passed to .ctor() that returns std::shared_ptr<SharedTramp>;
+//   - a shared factory for a trampoline that declares no holder.
 
 #include "catch2/catch_test_macros.hpp"
 
@@ -106,6 +116,34 @@ public:
     int value() const override { JSPP_OVERRIDE_PURE(int, SShared, "value", value); }
 };
 
+// Trampoline without enable_shared_from_this, carried by the holder declared on its binding.
+class PlainSharedTramp : public SShared, public jspp::enable_trampoline {
+public:
+    PlainSharedTramp() { ++s_alive; }
+
+    explicit PlainSharedTramp(int seed) : seed_(seed) { ++s_alive; }
+
+    ~PlainSharedTramp() override {
+        --s_alive;
+        ++s_destroyed;
+    }
+
+    int value() const override { JSPP_OVERRIDE_PURE(int, SShared, "value", value); }
+
+    int seed() const { return seed_; }
+
+    inline static int s_alive     = 0;
+    inline static int s_destroyed = 0;
+
+    static void resetCounters() {
+        s_alive     = 0;
+        s_destroyed = 0;
+    }
+
+private:
+    int seed_ = 0;
+};
+
 // Mirrors the audited shape: the host keeps references in a container and reads the abstract
 // interface through them.
 class SharedHost {
@@ -135,9 +173,18 @@ public:
 
     void releaseAll() { held_.clear(); }
 
+    void adoptPlain(std::shared_ptr<PlainSharedTramp> inst) { plain_ = std::move(inst); }
+
+    int plainValue() const { return plain_ ? plain_->value() : -1; }
+
+    std::shared_ptr<PlainSharedTramp> plainRef() const { return plain_; }
+
+    void releasePlain() { plain_.reset(); }
+
 private:
     std::vector<std::shared_ptr<SharedTramp>> held_;
     std::vector<std::shared_ptr<SShared>>     ifaces_;
+    std::shared_ptr<PlainSharedTramp>         plain_;
 };
 
 // Metas (file-level static: metas are stored by address)
@@ -156,6 +203,15 @@ static auto const kUniqueTrampMeta = jspp::binding::defClass<UniqueTramp>("Uniqu
                                          .method("value", &UniqueTramp::value)
                                          .build();
 
+static auto const kPlainSharedTrampMeta =
+    jspp::binding::defClass<PlainSharedTramp, std::shared_ptr<PlainSharedTramp>>("PlainSharedTramp")
+        .ctor<>()
+        .ctor([](int seed) { return std::make_shared<PlainSharedTramp>(seed); })
+        .implements<SShared>()
+        .method("value", &PlainSharedTramp::value)
+        .method("seed", &PlainSharedTramp::seed)
+        .build();
+
 static auto const kSharedHostMeta = jspp::binding::defClass<SharedHost>("SharedHost")
                                         .ctor(nullptr)
                                         .method("adopt", &SharedHost::adopt)
@@ -168,6 +224,10 @@ static auto const kSharedHostMeta = jspp::binding::defClass<SharedHost>("SharedH
                                         .method("firstValue", &SharedHost::firstValue)
                                         .method("firstOwners", &SharedHost::firstOwners)
                                         .method("releaseAll", &SharedHost::releaseAll)
+                                        .method("adoptPlain", &SharedHost::adoptPlain)
+                                        .method("plainValue", &SharedHost::plainValue)
+                                        .method("plainRef", &SharedHost::plainRef)
+                                        .method("releasePlain", &SharedHost::releasePlain)
                                         .build();
 
 struct SharedTrampFixture {
@@ -180,6 +240,7 @@ void registerAll(jspp::Engine& engine) {
     engine.registerClass(kSharedTrampMeta);
     engine.registerClass(kSharedHostMeta);
     engine.registerClass(kUniqueTrampMeta);
+    engine.registerClass(kPlainSharedTrampMeta);
 }
 
 // Mounts a non-owning wrapper of a C++-owned host, plus a free function that converts its argument
@@ -198,6 +259,12 @@ void mountHost(jspp::Engine& engine, SharedHost& host) {
         jspp::String::newString("sharedOf"), //
         jspp::Function::newFunction(jspp::binding::cpp_func([](std::shared_ptr<UniqueTramp> inst) -> int {
             return inst ? 1 : 0;
+        }))
+    );
+    engine.globalThis().set(
+        jspp::String::newString("takePlain"), //
+        jspp::Function::newFunction(jspp::binding::cpp_func([](std::unique_ptr<PlainSharedTramp> inst) -> bool {
+            return inst != nullptr;
         }))
     );
 }
@@ -238,6 +305,19 @@ constexpr char const* kScriptSetup = R"(
             this.seed = seed;
         }
         value() { return this.seed * 2; }
+    }
+    class MyPlainDefault extends PlainSharedTramp {
+        constructor(seed) {
+            super();
+            this.seed = seed;
+        }
+        value() { return this.seed * 2; }
+    }
+    class MyPlainFactory extends PlainSharedTramp {
+        constructor(seed) {
+            super(seed);
+        }
+        value() { return this.seed() * 3; }
     }
 )";
 
@@ -683,4 +763,84 @@ TEST_CASE_METHOD(SharedTrampFixture, "SharedTramp: unique holder reports no shar
     CHECK(evalStr(*engine, "String(typeof globalThis.u)") == "object");
     engine->evalScript(String::newString("globalThis.u = null;"));
     runFullGc(*engine);
+}
+
+// ===========================================================================
+// 8. Declared shared holder without enable_shared_from_this
+// ===========================================================================
+
+TEST_CASE_METHOD(SharedTrampFixture, "SharedTramp: declared shared holder without esft") {
+    using namespace jspp;
+    PlainSharedTramp::resetCounters();
+
+    SharedHost  host;
+    EngineScope scope{engine.get()};
+    registerAll(*engine);
+    mountHost(*engine, host);
+
+    engine->evalScript(String::newString(kScriptSetup));
+    engine->evalScript(String::newString(R"(
+        globalThis.p = new MyPlainDefault(7);
+        globalThis.host.adoptPlain(globalThis.p);
+        globalThis.host.adoptInterface(globalThis.p);
+        globalThis.p = null;
+    )"));
+
+    // C++ holds a reference of the trampoline type and one of the interface type. The keep-alive
+    // block pins the wrapper, so the override stays reachable after the script drops its reference.
+    runFullGc(*engine);
+    REQUIRE(dispatched(*engine, [&]() { return host.plainValue(); }) == 14);
+    REQUIRE(dispatched(*engine, [&]() { return host.ifaceFirstValue(); }) == 14);
+    CHECK(PlainSharedTramp::s_alive == 1);
+    CHECK(PlainSharedTramp::s_destroyed == 0);
+
+    host.releasePlain();
+    host.releaseIfaces();
+    runFullGc(*engine);
+    CHECK(PlainSharedTramp::s_alive == 0);
+    CHECK(PlainSharedTramp::s_destroyed == 1);
+}
+
+TEST_CASE_METHOD(SharedTrampFixture, "SharedTramp: declared holder factory and shared_ptr return") {
+    using namespace jspp;
+    PlainSharedTramp::resetCounters();
+
+    SharedHost  host;
+    EngineScope scope{engine.get()};
+    registerAll(*engine);
+    mountHost(*engine, host);
+
+    engine->evalScript(String::newString(kScriptSetup));
+    engine->evalScript(String::newString(R"(
+        globalThis.b = new MyPlainFactory(5);
+        globalThis.b.marker = 'dyn';
+        globalThis.host.adoptPlain(globalThis.b);
+        globalThis.r = globalThis.host.plainRef();
+        globalThis.same = globalThis.r === globalThis.b;
+        globalThis.mark = globalThis.r.marker;
+        globalThis.err = 'none';
+        try { takePlain(globalThis.b); globalThis.err = 'no-throw'; }
+        catch (e) {
+            globalThis.err = String(e.message).indexOf('Cannot transfer ownership') !== -1 ? 'rejected' : 'other';
+        }
+        globalThis.alive = globalThis.b.$isDestroyed();
+    )"));
+
+    // The factory block is the shared carrier, and the shared_ptr return reuses the bound wrapper.
+    REQUIRE(evalStr(*engine, "String(globalThis.same)") == "true");
+    REQUIRE(evalStr(*engine, "globalThis.mark") == "dyn");
+    // The carrier is shared, so a unique transfer must be reported instead of releasing the object.
+    REQUIRE(evalStr(*engine, "globalThis.err") == "rejected");
+    REQUIRE(evalStr(*engine, "String(globalThis.alive)") == "false");
+
+    // C++ release leaves the wrapper owning the instance, so the returned reference stays usable.
+    host.releasePlain();
+    engine->evalScript(String::newString("globalThis.v2 = globalThis.r.value();"));
+    REQUIRE(evalStr(*engine, "String(globalThis.v2)") == "15");
+    CHECK(PlainSharedTramp::s_alive == 1);
+
+    engine->evalScript(String::newString("globalThis.b = null; globalThis.r = null;"));
+    runFullGc(*engine);
+    CHECK(PlainSharedTramp::s_alive == 0);
+    CHECK(PlainSharedTramp::s_destroyed == 1);
 }

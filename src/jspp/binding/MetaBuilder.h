@@ -34,8 +34,16 @@ enum class ConstructorKind {
  * @tparam K Constructor state.
  * @tparam Provider Stored type of the InstanceProvider; `std::nullptr_t` means it is not configured.
  *         Only available on static classes (T = void) and configured through `.instanceProvider()`.
+ * @tparam Holder How script-constructed instances are held: `std::unique_ptr<T>` or `std::shared_ptr<T>`.
+ *         `void` keeps the default rule: `std::shared_ptr<T>` when T derives `enable_shared_from_this`,
+ *         `std::unique_ptr<T>` otherwise. The declared holder must match the constructor factory's
+ *         return type, so every constructor of the class produces the same kind of carrier.
  */
-template <typename T, ConstructorKind K = ConstructorKind::kNone, typename Provider = std::nullptr_t>
+template <
+    typename T,
+    ConstructorKind K = ConstructorKind::kNone,
+    typename Provider = std::nullptr_t,
+    typename Holder   = void>
 class ClassMetaBuilder {
     std::string                               name_;
     std::vector<StaticMemberMeta::Property>   staticProperty_;
@@ -55,10 +63,18 @@ class ClassMetaBuilder {
     static constexpr bool isInstanceClass     = !std::is_void_v<T>;
     static constexpr bool hasInstanceProvider = !std::is_same_v<Provider, std::nullptr_t>;
 
+    static_assert(
+        std::is_void_v<Holder> || std::is_same_v<Holder, std::unique_ptr<T>>
+            || std::is_same_v<Holder, std::shared_ptr<T>>,
+        "Holder must be void (default rule), std::unique_ptr<T>, or std::shared_ptr<T>"
+    );
+    static_assert(std::is_void_v<Holder> || isInstanceClass, "A static class cannot declare an instance holder");
+
     // Provider is constructed in place (moved when it was already set, otherwise initialized from
     // the supplied provider), avoiding any assignment.
-    template <typename OtherT, ConstructorKind OtherState, typename OtherProvider, typename P>
-    static Provider makeProvider(ClassMetaBuilder<OtherT, OtherState, OtherProvider>&& other, P&& provider) {
+    template <typename OtherT, ConstructorKind OtherState, typename OtherProvider, typename OtherHolder, typename P>
+    static Provider
+    makeProvider(ClassMetaBuilder<OtherT, OtherState, OtherProvider, OtherHolder>&& other, P&& provider) {
         if constexpr (std::is_same_v<std::remove_cvref_t<P>, std::nullptr_t>) {
             if constexpr (std::is_same_v<OtherProvider, Provider>) {
                 return std::move(other.instanceProvider_);
@@ -70,8 +86,16 @@ class ClassMetaBuilder {
         }
     }
 
-    template <typename OtherT, ConstructorKind OtherState, typename OtherProvider, typename P = std::nullptr_t>
-    explicit ClassMetaBuilder(ClassMetaBuilder<OtherT, OtherState, OtherProvider>&& other, P&& provider = nullptr)
+    template <
+        typename OtherT,
+        ConstructorKind OtherState,
+        typename OtherProvider,
+        typename OtherHolder,
+        typename P = std::nullptr_t>
+    explicit ClassMetaBuilder(
+        ClassMetaBuilder<OtherT, OtherState, OtherProvider, OtherHolder>&& other,
+        P&&                                                                provider = nullptr
+    )
     : name_(std::move(other.name_)),
       staticProperty_(std::move(other.staticProperty_)),
       staticFunctions_(std::move(other.staticFunctions_)),
@@ -82,10 +106,11 @@ class ClassMetaBuilder {
       upcaster_(other.upcaster_),
       extraCasters_(std::move(other.extraCasters_)),
       instanceProvider_(makeProvider(std::move(other), std::forward<P>(provider))) {
+        static_assert(std::is_same_v<OtherHolder, Holder>, "The holder cannot change across builder steps");
         // note: other is in moved-from state after construction
     }
 
-    template <typename, ConstructorKind, typename>
+    template <typename, ConstructorKind, typename, typename>
     friend class ClassMetaBuilder;
 
 public:
@@ -232,7 +257,7 @@ public:
             }
         }
 
-        return ClassMetaBuilder<T, K, ProviderType>{std::move(*this), std::forward<P>(provider)};
+        return ClassMetaBuilder<T, K, ProviderType, Holder>{std::move(*this), std::forward<P>(provider)};
     }
 
     auto& var(std::string name, GetterCallback getter, SetterCallback setter) {
@@ -290,7 +315,7 @@ public:
         requires(isInstanceClass && K == ConstructorKind::kNone)
     {
         constructors_.emplace_back([](Arguments const&) { return nullptr; });
-        ClassMetaBuilder<T, ConstructorKind::kDisabled> builder{std::move(*this)};
+        ClassMetaBuilder<T, ConstructorKind::kDisabled, Provider, Holder> builder{std::move(*this)};
         return builder; // NRVO/move
     }
 
@@ -298,7 +323,7 @@ public:
         requires(isInstanceClass && K == ConstructorKind::kNone)
     {
         constructors_.emplace_back(std::move(fn));
-        ClassMetaBuilder<T, ConstructorKind::kCustom> builder{std::move(*this)};
+        ClassMetaBuilder<T, ConstructorKind::kCustom, Provider, Holder> builder{std::move(*this)};
         return builder; // NRVO/move
     }
 
@@ -309,13 +334,13 @@ public:
         static_assert(std::is_constructible_v<T, Args...>, "Class must be constructible from Args...");
         static_assert(!std::is_aggregate_v<T>, "Binding ctor requires explicit constructor, not aggregate class");
 
-        auto fn = adapter::wrapConstructor<T, Args...>();
+        auto fn = adapter::wrapConstructor<T, Holder, Args...>();
         constructors_.emplace_back(std::move(fn));
 
         if constexpr (K == ConstructorKind::kNormal) {
             return *this;
         } else {
-            ClassMetaBuilder<T, ConstructorKind::kNormal> builder{std::move(*this)};
+            ClassMetaBuilder<T, ConstructorKind::kNormal, Provider, Holder> builder{std::move(*this)};
             return builder; // NRVO/move
         }
     }
@@ -326,12 +351,12 @@ public:
             isInstanceClass && (K == ConstructorKind::kNone || K == ConstructorKind::kNormal) && traits::Callable<F>
         )
     {
-        constructors_.emplace_back(adapter::wrapConstructorFactory(std::forward<F>(fn)));
+        constructors_.emplace_back(adapter::wrapConstructorFactory<Holder>(std::forward<F>(fn)));
 
         if constexpr (K == ConstructorKind::kNormal) {
             return *this;
         } else {
-            ClassMetaBuilder<T, ConstructorKind::kNormal> builder{std::move(*this)};
+            ClassMetaBuilder<T, ConstructorKind::kNormal, Provider, Holder> builder{std::move(*this)};
             return builder; // NRVO/move
         }
     }
@@ -760,9 +785,9 @@ public:
 };
 
 
-template <typename T>
+template <typename T, typename Holder = void>
 constexpr auto defClass(std::string_view name) {
-    return ClassMetaBuilder<T>{name};
+    return ClassMetaBuilder<T, ConstructorKind::kNone, std::nullptr_t, Holder>{name};
 }
 template <typename T>
 constexpr auto defEnum(std::string_view name) {

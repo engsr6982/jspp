@@ -267,15 +267,18 @@ void main() {
 
 跳板实例传回脚本时，如果它已经绑定过包装对象，返回的就是那个包装对象：子类原型链和挂在对象上的属性都保留。引用、指针和接口类型的 `std::shared_ptr` 都适用。拷贝和移动会产生新对象和新包装对象。已有包装对象的跳板实例用 `std::unique_ptr` 交回来会抛异常，因为所有权移交无法与现有包装对象合并。
 
-`std::shared_ptr<T>` 的 `T` 是跳板类时，这种返回在编译期就被拒绝。jspp 要在转换时新建一块控制块来挂脚本引用，调用方自己建的控制块挂不上。改成返回 `T&` 或 `T*`，或者用 `std::unique_ptr` 移交。
+脚本 new 出来的跳板实例默认由 `std::unique_ptr` 持有。要交给收 `std::shared_ptr` 的 C++ 接口，在注册类时声明，不需要继承 `enable_shared_from_this`：
 
 ```cpp
-// 拒绝
-.method("getPlugin", [](PluginTrampoline& t) {
-    return std::shared_ptr<PluginTrampoline>(t.shared_from_this());
-})
-.ctor([]() { return std::make_shared<PluginTrampoline>(); })
+auto meta = jspp::binding::defClass<PluginTrampoline, std::shared_ptr<PluginTrampoline>>("Plugin")
+    .ctor()
+    ...
+    .build();
 ```
+
+构造工厂的返回类型必须与声明一致。
+
+继承 `std::enable_shared_from_this` 的跳板不能返回 `std::shared_ptr<T>` 给脚本，编译期报错。这种情况返回 `T&` 或 `T*`，或者用 `std::unique_ptr` 移交。
 
 ### 📐 绑定层
 

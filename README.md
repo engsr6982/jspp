@@ -269,15 +269,18 @@ The side that owns the instance decides how long a script override stays reachab
 
 A trampoline instance that returns to script while a wrapper is bound returns that wrapper: the subclass prototype chain and the properties stored on the object survive. This holds for references, pointers and interface-typed `std::shared_ptr`. Copies and moves create a new object and a new wrapper. Returning a trampoline instance that already has a wrapper as `std::unique_ptr` raises, because the transfer cannot be merged with the existing wrapper.
 
-Returning `std::shared_ptr<T>` where `T` is the trampoline class is rejected at compile time. jspp stores the script reference on a control block it creates during the conversion, and a block created by the caller cannot hold that reference. Return `T&` or `T*` instead, or transfer with `std::unique_ptr`.
+A script-created trampoline is held by `std::unique_ptr` by default. To pass it to a C++ interface that takes `std::shared_ptr`, declare that on the class; `enable_shared_from_this` is not required:
 
 ```cpp
-// Rejected
-.method("getPlugin", [](PluginTrampoline& t) {
-    return std::shared_ptr<PluginTrampoline>(t.shared_from_this());
-})
-.ctor([]() { return std::make_shared<PluginTrampoline>(); })
+auto meta = jspp::binding::defClass<PluginTrampoline, std::shared_ptr<PluginTrampoline>>("Plugin")
+    .ctor()
+    ...
+    .build();
 ```
+
+A constructor factory must return the same smart pointer type.
+
+Returning `std::shared_ptr<T>` of a trampoline that derives `std::enable_shared_from_this` is rejected at compile time. Return `T&` or `T*`, or transfer with `std::unique_ptr`.
 
 ### 📐 Binding Layer
 

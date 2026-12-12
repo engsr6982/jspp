@@ -59,7 +59,11 @@ constexpr bool is_trampoline_v = detail::typeIsTrampoline<std::remove_cv_t<T>>()
  *          script reference on a control block it creates at the conversion, and the registration
  *          shared_from_this depends on cannot exist before the first conversion or after the last
  *          C++ reference.
- * @note Returning std::shared_ptr<T> of a trampoline class to script is rejected at compile time.
+ * @note Returning std::shared_ptr<T> of a trampoline class that also derives
+ *       std::enable_shared_from_this to script is rejected at compile time.
+ * @note A script-created instance is held by std::unique_ptr<T> unless the binding declares
+ *       defClass<T, std::shared_ptr<T>>(...). The shared holder does not require
+ *       enable_shared_from_this.
  * @note Returning an instance that already has a wrapper returns that wrapper.
  */
 class enable_trampoline {
