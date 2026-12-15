@@ -3,8 +3,15 @@
 
 #include <functional>
 #include <memory>
+#include <string_view>
 
 namespace jspp {
+
+/** JS-side name of the $isDestroyed() method injected on native instance wrappers. */
+inline constexpr std::string_view kIsDestroyedName = "$isDestroyed";
+
+/** JS-side name of the read-only property carrying the registered name on enum objects. */
+inline constexpr std::string_view kEnumNameKey = "$name";
 
 class Engine;
 class Exception;

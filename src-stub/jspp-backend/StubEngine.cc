@@ -140,7 +140,7 @@ Local<Object> Engine::performRegisterEnum(EnumMeta const& meta) {
     }
 
     (void)object.defineOwnProperty(
-        String::newString("$name"),
+        String::newString(kEnumNameKey),
         String::newString(meta.name_),
         PropertyAttribute::DontEnum | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly
     );
