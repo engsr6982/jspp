@@ -7,6 +7,8 @@
 #include "jspp/core/Reference.h"
 #include "jspp/core/Value.h"
 
+#include <type_traits>
+
 
 #include "catch2/catch_test_macros.hpp"
 #include "catch2/matchers/catch_matchers.hpp"
@@ -302,6 +304,57 @@ TEST_CASE("Local<T> via Engine::evalScript - Function") {
     auto x    = getX.call(foo, {});
     REQUIRE(x.isNumber());
     REQUIRE(x.asNumber().getInt32() == 42);
+}
+
+TEST_CASE("Local<Object> upcast from object subtype handles") {
+    using namespace jspp;
+    std::unique_ptr<Engine> engine = std::make_unique<Engine>();
+    EngineScope             enter{engine.get()};
+
+    // Function -> Object: attach properties to a native function
+    auto fn = Function::newFunction([](Arguments const&) -> Local<Value> { return Number::newNumber(7); });
+    Local<Object> fnObj = fn;
+    auto          tag   = String::newString("tag");
+    fnObj.set(tag, Number::newNumber(42));
+    REQUIRE(fnObj.has(tag));
+    REQUIRE(fnObj.get(tag).asNumber().getInt32() == 42);
+
+    engine->globalThis().set(String::newString("nativeFn"), fn);
+    auto flag = engine->evalScript(
+        String::newString("typeof nativeFn === 'function' && nativeFn.tag === 42 && nativeFn() === 7")
+    );
+    REQUIRE(flag.isBoolean());
+    REQUIRE(flag.asBoolean().getValue());
+
+    // Array -> Object
+    auto          arr    = Array::newArray(1);
+    Local<Object> arrObj = arr;
+    arrObj.set(String::newString("extra"), String::newString("yes"));
+    REQUIRE(arrObj.has(String::newString("extra")));
+    REQUIRE(arr.length() == 1); // named property must not affect elements
+
+    // Promise -> Object
+    auto          prom    = Promise::resolved(Number::newNumber(1));
+    Local<Object> promObj = prom;
+    promObj.set(String::newString("marked"), String::newString("yes"));
+    REQUIRE(promObj.has(String::newString("marked")));
+
+    // Proxy -> Object: default traps forward to the target
+    auto          px    = Proxy::newProxy(Object::newObject(), Object::newObject());
+    Local<Object> pxObj = px;
+    pxObj.set(String::newString("p"), Number::newNumber(9));
+    REQUIRE(px.target().asObject().has(String::newString("p")));
+
+    // Compile-time fence: non-object handles must not convert.
+    static_assert(!std::is_constructible_v<Local<Object>, Local<Value> const&>);
+    static_assert(!std::is_constructible_v<Local<Object>, Local<String> const&>);
+    static_assert(!std::is_constructible_v<Local<Object>, Local<Number> const&>);
+    static_assert(!std::is_constructible_v<Local<Object>, Local<Null> const&>);
+    static_assert(!std::is_constructible_v<Local<Object>, Local<Undefined> const&>);
+    static_assert(std::is_constructible_v<Local<Object>, Local<Function> const&>);
+    static_assert(std::is_constructible_v<Local<Object>, Local<Array> const&>);
+    static_assert(std::is_constructible_v<Local<Object>, Local<Promise> const&>);
+    static_assert(std::is_constructible_v<Local<Object>, Local<Proxy> const&>);
 }
 
 TEST_CASE("Local<T> via Engine::evalScript - as<T> conversion") {

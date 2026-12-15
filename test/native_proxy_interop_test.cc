@@ -312,7 +312,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: foreign receiver trio") {
         // QuickJS equivalent: a jspp native function object; its class stores an
         // opaque pointer (the callback) that is not an InstancePayload.
         auto fn = Function::newFunction([](Arguments const&) -> Local<Value> { return {}; });
-        return fn.asValue().asObject();
+        return Local<Object>(fn);
 #endif
     };
     auto foreign = makeForeign();

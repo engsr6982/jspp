@@ -242,6 +242,10 @@ Local<Value> Local<Symbol>::getDescription() {
 IMPL_SPECIALIZATION_LOCAL(Object);
 IMPL_SPECALIZATION_AS_VALUE(Object);
 IMPL_DECL_BACKEND_IMPL_TYPE(Object);
+Local<Object>::Local(Local<Function> const& from) : val{qjs_backend::QjsHelper::dupValue(from.val)} {}
+Local<Object>::Local(Local<Array> const& from) : val{qjs_backend::QjsHelper::dupValue(from.val)} {}
+Local<Object>::Local(Local<Promise> const& from) : val{qjs_backend::QjsHelper::dupValue(from.val)} {}
+Local<Object>::Local(Local<Proxy> const& from) : val{qjs_backend::QjsHelper::dupValue(from.val)} {}
 bool Local<Object>::has(Local<String> const& key) const {
     auto ctx  = qjs_backend::QjsHelper::currentContextChecked();
     auto atom = JS_ValueToAtom(ctx, ValueHelper::unwrap(key));

@@ -230,6 +230,11 @@ Local<Value> Local<Symbol>::getDescription() {
 IMPL_SPECIALIZATION_LOCAL(Object);
 IMPL_SPECALIZATION_AS_VALUE(Object);
 IMPL_DECL_BACKEND_IMPL_TYPE(Object);
+// Upcast constructors: copy the backend handle, same ownership TODO as the copy constructor.
+Local<Object>::Local(Local<Function> const& from) : val{from.val} {}
+Local<Object>::Local(Local<Array> const& from) : val{from.val} {}
+Local<Object>::Local(Local<Promise> const& from) : val{from.val} {}
+Local<Object>::Local(Local<Proxy> const& from) : val{from.val} {}
 bool Local<Object>::has(Local<String> const& key) const {
     // TODO: implement this
     throw Exception{"Not Implemented"};

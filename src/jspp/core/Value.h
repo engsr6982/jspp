@@ -87,26 +87,27 @@ public:
     [[nodiscard]] static Local<Symbol> forKey(Local<String> const& str); // JavaScript: Symbol.for
 };
 
-class Function : public Value {
-public:
-    Function() = delete;
-
-    [[nodiscard]] static Local<Function> newFunction(FunctionCallback&& callback);
-};
-
+/** Ordinary object base: per ECMA-262, Function, Array, Promise and Proxy are objects. */
 class Object : public Value {
 public:
     Object() = delete;
     [[nodiscard]] static Local<Object> newObject();
 };
 
-class Array : public Value {
+class Function : public Object {
+public:
+    Function() = delete;
+
+    [[nodiscard]] static Local<Function> newFunction(FunctionCallback&& callback);
+};
+
+class Array : public Object {
 public:
     Array() = delete;
     [[nodiscard]] static Local<Array> newArray(size_t length = 0);
 };
 
-class Promise : public Value {
+class Promise : public Object {
 public:
     Promise() = delete;
 
@@ -133,7 +134,7 @@ public:
  *        revoker. Proxies created by script-side Proxy.revocable() can still
  *        be held and used.
  */
-class Proxy : public Value {
+class Proxy : public Object {
 public:
     Proxy() = delete;
 

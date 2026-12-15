@@ -190,6 +190,16 @@ class Local<Object> {
     friend class Arguments;
 
 public:
+    /**
+     * @brief Upcasts from object subtypes: Function, Array, Promise and Proxy
+     *        are ordinary objects per ECMA-262 object subtyping.
+     * @note  Subtype handles are always valid; the result is valid as well.
+     */
+    Local(Local<Function> const& from);
+    Local(Local<Array> const& from);
+    Local(Local<Promise> const& from);
+    Local(Local<Proxy> const& from);
+
     [[nodiscard]] bool has(Local<String> const& key) const;
 
     [[nodiscard]] Local<Value> get(Local<String> const& key) const;
