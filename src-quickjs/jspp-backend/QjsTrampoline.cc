@@ -17,9 +17,9 @@ Local<Value> enable_trampoline::getOverride(Local<String> const& methodName) con
     }
     auto This = object_->handle().get();
 
-    auto overrideFunc = This.get(methodName);
-    if (overrideFunc.isFunction()) {
-        auto func = overrideFunc.asFunction();
+    auto overrideFunc = This->get(methodName);
+    if (overrideFunc->isFunction()) {
+        auto func = overrideFunc->asFunction();
         auto code =
             JS_HasProperty(engine->context_, qjs_backend::QjsHelper::peekValue(func), engine->nativeFunctionTag_);
         qjs_backend::QjsHelper::rethrowException(code);

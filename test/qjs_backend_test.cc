@@ -221,12 +221,12 @@ TEST_CASE_METHOD(QjsTestFixture, "JobQueue with promise") {
     bool done = false;
     auto test = Function::newFunction([&done](Arguments const& args) -> Local<Value> {
         REQUIRE(args.length() == 1);
-        REQUIRE(args[0].isBoolean());
-        done = args[0].asBoolean().getValue();
+        REQUIRE(args[0]->isBoolean());
+        done = args[0]->asBoolean()->getValue();
         return {};
     });
 
-    engine->globalThis().set(String::newString("setDone"), test);
+    engine->globalThis()->set(String::newString("setDone"), test);
 
     engine->evalScript(String::newString(R"(
         new Promise((resolve, reject) => {

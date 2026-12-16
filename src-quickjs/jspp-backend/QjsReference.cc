@@ -5,195 +5,177 @@
 #include "jspp/core/Value.h"
 #include "jspp/core/ValueHelper.h"
 
-#include "QjsHelper.h"
 #include "QjsReference.inl"
 #include "quickjs.h"
 
 
 namespace jspp {
 
-bool Local<Value>::isNull() const { return !JS_IsUninitialized(val) && JS_IsNull(val); }
-bool Local<Value>::isUndefined() const { return !JS_IsUninitialized(val) && JS_IsUndefined(val); }
-bool Local<Value>::isNullOrUndefined() const {
-    return !JS_IsUninitialized(val) && (JS_IsNull(val) || JS_IsUndefined(val));
+// Value lifecycle
+Value::Value(BackendImpl raw) noexcept : impl_{raw} {}
+
+Value::~Value() { qjs_backend::QjsHelper::freeValue(impl_); }
+
+Value::Value(Value const& cp) : impl_{cp.impl_} { qjs_backend::QjsHelper::dupValue(impl_); }
+
+Value::Value(Value&& mv) noexcept : impl_{mv.impl_} { mv.impl_ = JS_UNDEFINED; }
+
+Value& Value::operator=(Value const& cp) {
+    if (this != &cp) {
+        JSValue new_val = qjs_backend::QjsHelper::dupValue(cp.impl_);
+        qjs_backend::QjsHelper::freeValue(impl_);
+        impl_ = new_val;
+    }
+    return *this;
 }
-bool Local<Value>::isBoolean() const { return !JS_IsUninitialized(val) && JS_IsBool(val); }
-bool Local<Value>::isNumber() const { return !JS_IsUninitialized(val) && JS_IsNumber(val); }
-bool Local<Value>::isBigInt() const { return !JS_IsUninitialized(val) && JS_IsBigInt(val); }
-bool Local<Value>::isString() const { return !JS_IsUninitialized(val) && JS_IsString(val); }
-bool Local<Value>::isSymbol() const { return !JS_IsUninitialized(val) && JS_IsSymbol(val); }
-bool Local<Value>::isObject() const { return !JS_IsUninitialized(val) && JS_IsObject(val); }
-bool Local<Value>::isArray() const { return !JS_IsUninitialized(val) && JS_IsArray(val); }
-bool Local<Value>::isFunction() const {
+
+Value& Value::operator=(Value&& mv) noexcept {
+    if (this != &mv) {
+        qjs_backend::QjsHelper::freeValue(impl_);
+        impl_    = mv.impl_;
+        mv.impl_ = JS_UNDEFINED;
+    }
+    return *this;
+}
+
+
+bool Value::isNull() const { return !JS_IsUninitialized(impl_) && JS_IsNull(impl_); }
+bool Value::isUndefined() const { return !JS_IsUninitialized(impl_) && JS_IsUndefined(impl_); }
+bool Value::isNullOrUndefined() const {
+    return !JS_IsUninitialized(impl_) && (JS_IsNull(impl_) || JS_IsUndefined(impl_));
+}
+bool Value::isBoolean() const { return !JS_IsUninitialized(impl_) && JS_IsBool(impl_); }
+bool Value::isNumber() const { return !JS_IsUninitialized(impl_) && JS_IsNumber(impl_); }
+bool Value::isBigInt() const { return !JS_IsUninitialized(impl_) && JS_IsBigInt(impl_); }
+bool Value::isString() const { return !JS_IsUninitialized(impl_) && JS_IsString(impl_); }
+bool Value::isSymbol() const { return !JS_IsUninitialized(impl_) && JS_IsSymbol(impl_); }
+bool Value::isObject() const { return !JS_IsUninitialized(impl_) && JS_IsObject(impl_); }
+bool Value::isArray() const { return !JS_IsUninitialized(impl_) && JS_IsArray(impl_); }
+bool Value::isFunction() const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return !JS_IsUninitialized(val) && JS_IsFunction(ctx, val);
+    return !JS_IsUninitialized(impl_) && JS_IsFunction(ctx, impl_);
 }
-bool Local<Value>::isPromise() const { return !JS_IsUninitialized(val) && JS_IsPromise(val); }
-bool Local<Value>::isProxy() const { return !JS_IsUninitialized(val) && JS_IsProxy(val); }
+bool Value::isPromise() const { return !JS_IsUninitialized(impl_) && JS_IsPromise(impl_); }
+bool Value::isProxy() const { return !JS_IsUninitialized(impl_) && JS_IsProxy(impl_); }
 
 
-Local<Value> Local<Value>::asValue() const { return *this; }
-Local<Null>  Local<Value>::asNull() const {
-    if (isNull()) return Local<Null>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Value> Value::asValue() const { return ValueHelper::wrap<Value>(qjs_backend::QjsHelper::dupValue(impl_)); }
+Local<Null>  Value::asNull() const {
+    if (isNull()) return ValueHelper::wrap<Null>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Null");
 }
-Local<Undefined> Local<Value>::asUndefined() const {
-    if (isUndefined()) return Local<Undefined>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Undefined> Value::asUndefined() const {
+    if (isUndefined()) return ValueHelper::wrap<Undefined>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Undefined");
 }
-Local<Boolean> Local<Value>::asBoolean() const {
-    if (isBoolean()) return Local<Boolean>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Boolean> Value::asBoolean() const {
+    if (isBoolean()) return ValueHelper::wrap<Boolean>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Boolean");
 }
-Local<Number> Local<Value>::asNumber() const {
-    if (isNumber()) return Local<Number>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Number> Value::asNumber() const {
+    if (isNumber()) return ValueHelper::wrap<Number>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Number");
 }
-Local<BigInt> Local<Value>::asBigInt() const {
-    if (isBigInt()) return Local<BigInt>{qjs_backend::QjsHelper::dupValue(val)};
+Local<BigInt> Value::asBigInt() const {
+    if (isBigInt()) return ValueHelper::wrap<BigInt>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to BigInt");
 }
-Local<String> Local<Value>::asString() const {
-    if (isString()) return Local<String>{qjs_backend::QjsHelper::dupValue(val)};
+Local<String> Value::asString() const {
+    if (isString()) return ValueHelper::wrap<String>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to String");
 }
-Local<Symbol> Local<Value>::asSymbol() const {
-    if (isSymbol()) return Local<Symbol>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Symbol> Value::asSymbol() const {
+    if (isSymbol()) return ValueHelper::wrap<Symbol>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Symbol");
 }
-Local<Object> Local<Value>::asObject() const {
-    if (isObject()) return Local<Object>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Object> Value::asObject() const {
+    if (isObject()) return ValueHelper::wrap<Object>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Object");
 }
-Local<Array> Local<Value>::asArray() const {
-    if (isArray()) return Local<Array>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Array> Value::asArray() const {
+    if (isArray()) return ValueHelper::wrap<Array>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Array");
 }
-Local<Function> Local<Value>::asFunction() const {
-    if (isFunction()) return Local<Function>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Function> Value::asFunction() const {
+    if (isFunction()) return ValueHelper::wrap<Function>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Function");
 }
-Local<Promise> Local<Value>::asPromise() const {
-    if (isPromise()) return Local<Promise>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Promise> Value::asPromise() const {
+    if (isPromise()) return ValueHelper::wrap<Promise>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Promise");
 }
-Local<Proxy> Local<Value>::asProxy() const {
-    if (isProxy()) return Local<Proxy>{qjs_backend::QjsHelper::dupValue(val)};
+Local<Proxy> Value::asProxy() const {
+    if (isProxy()) return ValueHelper::wrap<Proxy>(qjs_backend::QjsHelper::dupValue(impl_));
     throw Exception("cannot convert to Proxy");
 }
 
-void Local<Value>::reset() {
-    if (!JS_IsUninitialized(val)) {
-        qjs_backend::QjsHelper::freeValue(val);
-        val = JS_UNDEFINED;
-    }
-}
-
-
-#define IMPL_SPECIALIZATION_LOCAL(VALUE)                                                                               \
-    Local<VALUE>::~Local() { qjs_backend::QjsHelper::freeValue(val); }                                                 \
-    Local<VALUE>::Local(Local<VALUE> const& cp) : val(cp.val) { qjs_backend::QjsHelper::dupValue(val); }               \
-    Local<VALUE>::Local(Local<VALUE>&& mv) noexcept : val(mv.val) { mv.val = JS_UNDEFINED; }                           \
-    Local<VALUE>& Local<VALUE>::operator=(Local const& cp) {                                                           \
-        if (&cp != this) {                                                                                             \
-            JSValue new_val = qjs_backend::QjsHelper::dupValue(cp.val);                                                \
-            qjs_backend::QjsHelper::freeValue(val);                                                                    \
-            val = new_val;                                                                                             \
-        }                                                                                                              \
-        return *this;                                                                                                  \
-    }                                                                                                                  \
-    Local<VALUE>& Local<VALUE>::operator=(Local&& mv) noexcept {                                                       \
-        if (&mv != this) {                                                                                             \
-            qjs_backend::QjsHelper::freeValue(val);                                                                    \
-            val    = mv.val;                                                                                           \
-            mv.val = JS_UNDEFINED;                                                                                     \
-        }                                                                                                              \
-        return *this;                                                                                                  \
-    }                                                                                                                  \
-    Local<String> Local<VALUE>::toString() {                                                                           \
-        if (asValue().isNull()) return String::newString("null");                                                      \
-        if (asValue().isUndefined()) return String::newString("undefined");                                            \
-        auto ctx = qjs_backend::QjsHelper::currentContextChecked();                                                    \
-        auto str = JS_ToString(ctx, val);                                                                              \
-        qjs_backend::QjsHelper::rethrowException(str);                                                                 \
-        return Local<String>{str};                                                                                     \
-    }                                                                                                                  \
-    bool Local<VALUE>::operator==(Local<Value> const& other) const {                                                   \
-        auto ctx = qjs_backend::QjsHelper::currentContextChecked();                                                    \
-        return JS_IsStrictEqual(ctx, val, ValueHelper::unwrap(other));                                                 \
-    }
-
-#define IMPL_SPECALIZATION_AS_VALUE(VALUE)                                                                             \
-    Local<Value> Local<VALUE>::asValue() const { return Local<Value>{qjs_backend::QjsHelper::dupValue(val)}; }
-
-#define IMPL_DECL_BACKEND_IMPL_TYPE(VALUE)                                                                             \
-    Local<VALUE>::Local(BackendType raw) : val{raw} {}
-
-
-IMPL_SPECIALIZATION_LOCAL(Value);
-IMPL_DECL_BACKEND_IMPL_TYPE(Value)
-
-IMPL_SPECIALIZATION_LOCAL(Null);
-IMPL_SPECALIZATION_AS_VALUE(Null);
-IMPL_DECL_BACKEND_IMPL_TYPE(Null);
-
-IMPL_SPECIALIZATION_LOCAL(Undefined);
-IMPL_SPECALIZATION_AS_VALUE(Undefined);
-IMPL_DECL_BACKEND_IMPL_TYPE(Undefined);
-
-IMPL_SPECIALIZATION_LOCAL(Boolean);
-IMPL_SPECALIZATION_AS_VALUE(Boolean);
-IMPL_DECL_BACKEND_IMPL_TYPE(Boolean);
-bool Local<Boolean>::getValue() const {
+Local<String> Value::toString() {
+    if (isNull()) return String::newString("null");
+    if (isUndefined()) return String::newString("undefined");
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return JS_ToBool(ctx, val);
+    auto str = JS_ToString(ctx, impl_);
+    qjs_backend::QjsHelper::rethrowException(str);
+    return ValueHelper::wrap<String>(str);
 }
-Local<Boolean>::operator bool() const { return getValue(); }
 
-IMPL_SPECIALIZATION_LOCAL(Number);
-IMPL_SPECALIZATION_AS_VALUE(Number);
-IMPL_DECL_BACKEND_IMPL_TYPE(Number);
-int Local<Number>::getInt32() const {
+void Value::reset() {
+    if (!JS_IsUninitialized(impl_)) {
+        qjs_backend::QjsHelper::freeValue(impl_);
+        impl_ = JS_UNDEFINED;
+    }
+}
+
+bool Value::strictlyEquals(Value const& other) const {
+    auto ctx = qjs_backend::QjsHelper::currentContextChecked();
+    return JS_IsStrictEqual(ctx, impl_, other.impl_);
+}
+
+
+bool Boolean::getValue() const {
+    auto ctx = qjs_backend::QjsHelper::currentContextChecked();
+    return JS_ToBool(ctx, impl_);
+}
+Boolean::operator bool() const { return getValue(); }
+
+
+int Number::getInt32() const {
     auto ctx    = qjs_backend::QjsHelper::currentContextChecked();
     int  result = 0;
-    int  code   = JS_ToInt32(ctx, &result, val);
+    int  code   = JS_ToInt32(ctx, &result, impl_);
     qjs_backend::QjsHelper::rethrowException(code);
     return result;
 }
-float  Local<Number>::getFloat() const { return static_cast<float>(getDouble()); }
-double Local<Number>::getDouble() const {
+float  Number::getFloat() const { return static_cast<float>(getDouble()); }
+double Number::getDouble() const {
     auto   ctx    = qjs_backend::QjsHelper::currentContextChecked();
     double result = 0;
-    int    code   = JS_ToFloat64(ctx, &result, val);
+    int    code   = JS_ToFloat64(ctx, &result, impl_);
     qjs_backend::QjsHelper::rethrowException(code);
     return result;
 }
 
 
-IMPL_SPECIALIZATION_LOCAL(BigInt);
-IMPL_SPECALIZATION_AS_VALUE(BigInt);
-IMPL_DECL_BACKEND_IMPL_TYPE(BigInt);
-int64_t Local<BigInt>::getInt64() const {
+int64_t BigInt::getInt64() const {
     auto    ctx    = qjs_backend::QjsHelper::currentContextChecked();
     int64_t result = 0;
-    qjs_backend::QjsHelper::rethrowException(JS_ToBigInt64(ctx, &result, val));
+    qjs_backend::QjsHelper::rethrowException(JS_ToBigInt64(ctx, &result, impl_));
 
     // quickjs 的转换会按位回绕, 用一次往返比较判断是否无损
-    auto back = JS_NewBigInt64(ctx, result);
-    bool lossless = JS_IsStrictEqual(ctx, val, back);
+    auto back     = JS_NewBigInt64(ctx, result);
+    bool lossless = JS_IsStrictEqual(ctx, impl_, back);
     JS_FreeValue(ctx, back);
     if (!lossless) {
         throw Exception("BigInt value is out of int64 range", ExceptionType::TypeError);
     }
     return result;
 }
-uint64_t Local<BigInt>::getUint64() const {
+uint64_t BigInt::getUint64() const {
     auto     ctx    = qjs_backend::QjsHelper::currentContextChecked();
     uint64_t result = 0;
-    qjs_backend::QjsHelper::rethrowException(JS_ToBigUint64(ctx, &result, val));
+    qjs_backend::QjsHelper::rethrowException(JS_ToBigUint64(ctx, &result, impl_));
 
-    auto back = JS_NewBigUint64(ctx, result);
-    bool lossless = JS_IsStrictEqual(ctx, val, back);
+    auto back     = JS_NewBigUint64(ctx, result);
+    bool lossless = JS_IsStrictEqual(ctx, impl_, back);
     JS_FreeValue(ctx, back);
     if (!lossless) {
         throw Exception("BigInt value is out of uint64 range (or negative)", ExceptionType::TypeError);
@@ -202,20 +184,17 @@ uint64_t Local<BigInt>::getUint64() const {
 }
 
 
-IMPL_SPECIALIZATION_LOCAL(String);
-IMPL_SPECALIZATION_AS_VALUE(String);
-IMPL_DECL_BACKEND_IMPL_TYPE(String);
-int Local<String>::length() const {
+int String::length() const {
     auto    ctx = qjs_backend::QjsHelper::currentContextChecked();
     int64_t len;
-    int     code = JS_GetLength(ctx, val, &len);
+    int     code = JS_GetLength(ctx, impl_, &len);
     qjs_backend::QjsHelper::rethrowException(code);
     return static_cast<int>(len);
 }
-std::string Local<String>::getValue() const {
+std::string String::getValue() const {
     auto   ctx = qjs_backend::QjsHelper::currentContextChecked();
     size_t len{};
-    auto   cstr = JS_ToCStringLen(ctx, &len, val);
+    auto   cstr = JS_ToCStringLen(ctx, &len, impl_);
     if (cstr == nullptr) [[unlikely]] {
         throw Exception{"Failed to convert String to std::string", ExceptionType::Error};
     }
@@ -225,73 +204,63 @@ std::string Local<String>::getValue() const {
 }
 
 
-IMPL_SPECIALIZATION_LOCAL(Symbol);
-IMPL_SPECALIZATION_AS_VALUE(Symbol);
-IMPL_DECL_BACKEND_IMPL_TYPE(Symbol);
-Local<Value> Local<Symbol>::getDescription() {
+Local<Value> Symbol::getDescription() {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
     // TODO: Optimize the implementation of this function
     // tigger Symbol.prototype.description getter
-    auto desc = JS_GetPropertyStr(ctx, val, "description");
+    auto desc = JS_GetPropertyStr(ctx, impl_, "description");
     // Symbol() -> JS_UNDEFINED
     // Symbol('foo') -> JS_TAG_STRING
-    return Local<Value>{desc};
+    return ValueHelper::wrap<Value>(desc);
 }
 
 
-IMPL_SPECIALIZATION_LOCAL(Object);
-IMPL_SPECALIZATION_AS_VALUE(Object);
-IMPL_DECL_BACKEND_IMPL_TYPE(Object);
-Local<Object>::Local(Local<Function> const& from) : val{qjs_backend::QjsHelper::dupValue(from.val)} {}
-Local<Object>::Local(Local<Array> const& from) : val{qjs_backend::QjsHelper::dupValue(from.val)} {}
-Local<Object>::Local(Local<Promise> const& from) : val{qjs_backend::QjsHelper::dupValue(from.val)} {}
-Local<Object>::Local(Local<Proxy> const& from) : val{qjs_backend::QjsHelper::dupValue(from.val)} {}
-bool Local<Object>::has(Local<String> const& key) const {
+bool Object::has(Local<String> const& key) const {
     auto ctx  = qjs_backend::QjsHelper::currentContextChecked();
     auto atom = JS_ValueToAtom(ctx, ValueHelper::unwrap(key));
 
-    auto ret = JS_HasProperty(ctx, val, atom);
+    auto ret = JS_HasProperty(ctx, impl_, atom);
     JS_FreeAtom(ctx, atom);
 
     qjs_backend::QjsHelper::rethrowException(ret);
     return ret != 0;
 }
 
-Local<Value> Local<Object>::get(Local<String> const& key) const {
+Local<Value> Object::get(Local<String> const& key) const {
     auto ctx  = qjs_backend::QjsHelper::currentContextChecked();
     auto atom = JS_ValueToAtom(ctx, ValueHelper::unwrap(key));
 
-    auto ret = JS_GetProperty(ctx, val, atom);
+    auto ret = JS_GetProperty(ctx, impl_, atom);
     JS_FreeAtom(ctx, atom);
 
     qjs_backend::QjsHelper::rethrowException(ret);
-    return Local<Value>{ret};
+    return ValueHelper::wrap<Value>(ret);
 }
 
-void Local<Object>::set(Local<String> const& key, Local<Value> const& value) {
+void Object::set(Local<String> const& key, Local<Value> const& value) {
     auto ctx  = qjs_backend::QjsHelper::currentContextChecked();
     auto atom = JS_ValueToAtom(ctx, ValueHelper::unwrap(key));
-    auto ret  = JS_SetProperty(ctx, val, atom, qjs_backend::QjsHelper::getDupLocal(value, ctx));
+    auto ret  = JS_SetProperty(ctx, impl_, atom, qjs_backend::QjsHelper::getDupLocal(value, ctx));
     JS_FreeAtom(ctx, atom);
 
     qjs_backend::QjsHelper::rethrowException(ret);
 }
 
-void Local<Object>::remove(Local<String> const& key) {
+void Object::remove(Local<String> const& key) {
     auto ctx  = qjs_backend::QjsHelper::currentContextChecked();
     auto atom = JS_ValueToAtom(ctx, ValueHelper::unwrap(key));
-    auto ret  = JS_DeleteProperty(ctx, val, atom, 0);
+    auto ret  = JS_DeleteProperty(ctx, impl_, atom, 0);
     JS_FreeAtom(ctx, atom);
     qjs_backend::QjsHelper::rethrowException(ret);
 }
 
-std::vector<Local<String>> Local<Object>::getOwnPropertyNames() const {
+std::vector<Local<String>> Object::getOwnPropertyNames() const {
     auto            ctx  = qjs_backend::QjsHelper::currentContextChecked();
     JSPropertyEnum* ptab = nullptr;
     uint32_t        len  = 0;
 
     qjs_backend::QjsHelper::rethrowException(
-        JS_GetOwnPropertyNames(ctx, &ptab, &len, val, JS_GPN_STRING_MASK | JS_GPN_SYMBOL_MASK | JS_GPN_PRIVATE_MASK)
+        JS_GetOwnPropertyNames(ctx, &ptab, &len, impl_, JS_GPN_STRING_MASK | JS_GPN_SYMBOL_MASK | JS_GPN_PRIVATE_MASK)
     );
 
     std::unique_ptr<JSPropertyEnum, std::function<void(JSPropertyEnum*)>> ptr(ptab, [ctx](JSPropertyEnum* list) {
@@ -301,34 +270,30 @@ std::vector<Local<String>> Local<Object>::getOwnPropertyNames() const {
     std::vector<Local<String>> ret;
     ret.reserve(len);
     for (uint32_t i = 0; i < len; ++i) {
-        ret.push_back(Local<String>{JS_AtomToString(ctx, ptab[i].atom)});
+        ret.push_back(ValueHelper::wrap<String>(JS_AtomToString(ctx, ptab[i].atom)));
         JS_FreeAtom(ctx, ptab[i].atom);
     }
     return ret;
 }
 
-bool Local<Object>::instanceof(Local<Value> const& type) const {
-    if (!type.isObject()) {
+bool Object::instanceof(Local<Value> const& type) const {
+    if (!type->isObject()) {
         return false;
     }
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    auto ret = JS_IsInstanceOf(ctx, val, ValueHelper::unwrap(type));
+    auto ret = JS_IsInstanceOf(ctx, impl_, ValueHelper::unwrap(type));
     qjs_backend::QjsHelper::rethrowException(ret);
     return ret != 0;
 }
 
-bool Local<Object>::defineOwnProperty(
-    Local<String> const& key,
-    Local<Value> const&  value,
-    PropertyAttribute    attrs
-) const {
+bool Object::defineOwnProperty(Local<String> const& key, Local<Value> const& value, PropertyAttribute attrs) const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
 
     auto atom = JS_ValueToAtom(ctx, ValueHelper::unwrap(key));
 
     int ret = JS_DefinePropertyValue(
         ctx,
-        val,
+        impl_,
         atom,
         qjs_backend::QjsHelper::getDupLocal(value, ctx),
         qjs_backend::QjsHelper::castAttribute(attrs)
@@ -339,56 +304,51 @@ bool Local<Object>::defineOwnProperty(
 }
 
 // todo: wait PropertyDescriptor implementation
-// bool Local<Object>::defineProperty(Local<String> const& key, PropertyDescriptor& desc) const {
+// bool Object::defineProperty(Local<String> const& key, PropertyDescriptor& desc) const {
 //     // TODO: implement
 //     return false;
 // }
 
 
-IMPL_SPECIALIZATION_LOCAL(Array);
-IMPL_SPECALIZATION_AS_VALUE(Array);
-IMPL_DECL_BACKEND_IMPL_TYPE(Array);
-size_t Local<Array>::length() const {
+size_t Array::length() const {
     auto    ctx = qjs_backend::QjsHelper::currentContextChecked();
     int64_t len;
-    int     code = JS_GetLength(ctx, val, &len);
+    int     code = JS_GetLength(ctx, impl_, &len);
     qjs_backend::QjsHelper::rethrowException(code);
     return static_cast<int>(len);
 }
 
-Local<Value> Local<Array>::get(size_t index) const {
+Local<Value> Array::get(size_t index) const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    auto ret = JS_GetPropertyUint32(ctx, val, static_cast<uint32_t>(index));
+    auto ret = JS_GetPropertyUint32(ctx, impl_, static_cast<uint32_t>(index));
     qjs_backend::QjsHelper::rethrowException(ret);
-    return Local<Value>{ret};
+    return ValueHelper::wrap<Value>(ret);
 }
 
-void Local<Array>::set(size_t index, Local<Value> const& value) {
+void Array::set(size_t index, Local<Value> const& value) {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
     int  code =
-        JS_SetPropertyInt64(ctx, val, static_cast<int64_t>(index), qjs_backend::QjsHelper::getDupLocal(value, ctx));
+        JS_SetPropertyInt64(ctx, impl_, static_cast<int64_t>(index), qjs_backend::QjsHelper::getDupLocal(value, ctx));
     qjs_backend::QjsHelper::rethrowException(code);
 }
 
-void Local<Array>::push(Local<Value> const& value) { set(length(), value); }
+void Array::push(Local<Value> const& value) { set(length(), value); }
 
-void Local<Array>::clear() {
+void Array::clear() {
     auto ctx  = qjs_backend::QjsHelper::currentContextChecked();
-    int  code = JS_SetLength(ctx, val, 0);
+    int  code = JS_SetLength(ctx, impl_, 0);
     qjs_backend::QjsHelper::rethrowException(code);
 }
 
-IMPL_SPECIALIZATION_LOCAL(Function);
-IMPL_SPECALIZATION_AS_VALUE(Function);
-IMPL_DECL_BACKEND_IMPL_TYPE(Function);
-bool Local<Function>::isAsyncFunction() const {
+
+bool Function::isAsyncFunction() const {
     // In QuickJs, there is no native interface to determine asynchronous functions.
     // Asynchronous functions have their own ClassID and Atom (AsyncFunction).
     // However, QuickJs does not expose this ClassID.
 
 #if QJS_VERSION_MAJOR > 0 || (QJS_VERSION_MAJOR == 0 && QJS_VERSION_MINOR >= 14)
     // O(1) fast path
-    return JS_IsAsyncFunction(val);
+    return JS_IsAsyncFunction(impl_);
 #else
     // fallback
     // TODO: PR #1446 has been merged into QuickJs-NG v0.14.0, removing this fallback code
@@ -396,7 +356,7 @@ bool Local<Function>::isAsyncFunction() const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
     auto rt  = JS_GetRuntime(ctx);
 
-    JSClassID classId = JS_GetClassID(this->val);
+    JSClassID classId = JS_GetClassID(impl_);
     if (classId == 0) {
         return false; // not a object
     }
@@ -416,12 +376,12 @@ bool Local<Function>::isAsyncFunction() const {
 #endif
 }
 
-bool Local<Function>::isConstructor() const {
+bool Function::isConstructor() const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return JS_IsConstructor(ctx, val);
+    return JS_IsConstructor(ctx, impl_);
 }
 
-Local<Value> Local<Function>::call(Local<Value> const& thiz, std::span<const Local<Value>> args) const {
+Local<Value> Function::call(Local<Value> const& thiz, std::span<const Local<Value>> args) const {
     static_assert(sizeof(Local<Value>) == sizeof(JSValue), "Local<Value> and JSValue must have the same size");
 
     int  argc = static_cast<int>(args.size());
@@ -429,15 +389,15 @@ Local<Value> Local<Function>::call(Local<Value> const& thiz, std::span<const Loc
 
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
 
-    auto ret = JS_Call(ctx, val, qjs_backend::QjsHelper::peekValue(thiz), argc, argv);
+    auto ret = JS_Call(ctx, impl_, qjs_backend::QjsHelper::peekValue(thiz), argc, argv);
     qjs_backend::QjsHelper::rethrowException(ret);
     EngineScope::currentEngineChecked().pumpPendingJobs();
-    return Local<Value>{ret};
+    return ValueHelper::wrap<Value>(ret);
 }
 
-Local<Value> Local<Function>::callAsConstructor(std::span<const Local<Value>> args) const {
+Local<Value> Function::callAsConstructor(std::span<const Local<Value>> args) const {
     if (!isConstructor()) {
-        throw std::logic_error("Local<Function>::callAsConstructor called on non-constructor");
+        throw std::logic_error("Function::callAsConstructor called on non-constructor");
     }
     static_assert(sizeof(Local<Value>) == sizeof(JSValue), "Local<Value> and JSValue must have the same size");
 
@@ -445,25 +405,11 @@ Local<Value> Local<Function>::callAsConstructor(std::span<const Local<Value>> ar
     auto argv = reinterpret_cast<JSValueConst*>(const_cast<Local<Value>*>(args.data()));
 
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    auto ret = JS_CallConstructor(ctx, val, argc, argv);
+    auto ret = JS_CallConstructor(ctx, impl_, argc, argv);
     qjs_backend::QjsHelper::rethrowException(ret);
     EngineScope::currentEngineChecked().pumpPendingJobs();
-    return Local<Value>{ret};
+    return ValueHelper::wrap<Value>(ret);
 }
-
-
-IMPL_SPECIALIZATION_LOCAL(Promise);
-IMPL_SPECALIZATION_AS_VALUE(Promise);
-IMPL_DECL_BACKEND_IMPL_TYPE(Promise);
-
-IMPL_SPECIALIZATION_LOCAL(Proxy);
-IMPL_SPECALIZATION_AS_VALUE(Proxy);
-IMPL_DECL_BACKEND_IMPL_TYPE(Proxy);
-
-
-#undef IMPL_SPECALIZATION_LOCAL
-#undef IMPL_SPECALIZATION_AS_VALUE
-#undef IMPL_DECL_BACKEND_IMPL_TYPE
 
 
 // Display and instantiate all handles to avoid undefined symbols

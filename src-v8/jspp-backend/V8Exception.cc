@@ -33,7 +33,7 @@ void V8ExceptionContext::extractMessage() const noexcept try {
 
     auto msg = v8::Exception::CreateMessage(isolate, error.Get(isolate));
     if (!msg.IsEmpty()) {
-        message = ValueHelper::wrap<String>(msg->Get()).getValue();
+        message = ValueHelper::wrap<String>(msg->Get())->getValue();
     }
 } catch (...) {
     message = "[ERROR: Could not get exception message]";
@@ -51,7 +51,7 @@ Exception::Exception(Local<String> const& message, Type type)
 : std::exception(),
   ctx_(std::make_shared<ExceptionContext>()) {
     ctx_->type    = type;
-    ctx_->message = message.getValue();
+    ctx_->message = message->getValue();
     makeException(); // null exception, make it
 }
 

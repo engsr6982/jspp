@@ -19,150 +19,115 @@ JSPP_WARNING_GUARD_END
 
 namespace jspp {
 
-bool Local<Value>::isNull() const { return !val.IsEmpty() && val->IsNull(); }
-bool Local<Value>::isUndefined() const { return !val.IsEmpty() && val->IsUndefined(); }
-bool Local<Value>::isNullOrUndefined() const { return !val.IsEmpty() && val->IsNullOrUndefined(); }
-bool Local<Value>::isBoolean() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsBoolean(); }
-bool Local<Value>::isNumber() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsNumber(); }
-bool Local<Value>::isBigInt() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsBigInt(); }
-bool Local<Value>::isString() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsString(); }
-bool Local<Value>::isSymbol() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsSymbol(); }
-bool Local<Value>::isObject() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsObject(); }
-bool Local<Value>::isArray() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsArray(); }
-bool Local<Value>::isFunction() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsFunction(); }
-bool Local<Value>::isPromise() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsPromise(); }
-bool Local<Value>::isProxy() const { return !val.IsEmpty() && !isNullOrUndefined() && val->IsProxy(); }
+// Value lifecycle
+Value::Value(BackendImpl raw) noexcept : impl_{raw} {}
+Value::~Value()                           = default;
+Value::Value(Value const&)                = default;
+Value::Value(Value&&) noexcept            = default;
+Value& Value::operator=(Value const&)     = default;
+Value& Value::operator=(Value&&) noexcept = default;
 
 
-Local<Value> Local<Value>::asValue() const { return *this; }
-Local<Null>  Local<Value>::asNull() const {
-    if (isNull()) return Local<Null>{val.As<v8::Primitive>()};
+bool Value::isNull() const { return !impl_.IsEmpty() && impl_->IsNull(); }
+bool Value::isUndefined() const { return !impl_.IsEmpty() && impl_->IsUndefined(); }
+bool Value::isNullOrUndefined() const { return !impl_.IsEmpty() && impl_->IsNullOrUndefined(); }
+bool Value::isBoolean() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsBoolean(); }
+bool Value::isNumber() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsNumber(); }
+bool Value::isBigInt() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsBigInt(); }
+bool Value::isString() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsString(); }
+bool Value::isSymbol() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsSymbol(); }
+bool Value::isObject() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsObject(); }
+bool Value::isArray() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsArray(); }
+bool Value::isFunction() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsFunction(); }
+bool Value::isPromise() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsPromise(); }
+bool Value::isProxy() const { return !impl_.IsEmpty() && !isNullOrUndefined() && impl_->IsProxy(); }
+
+
+Local<Value> Value::asValue() const { return ValueHelper::wrap<Value>(impl_); }
+Local<Null>  Value::asNull() const {
+    if (isNull()) return ValueHelper::wrap<Null>(impl_.As<v8::Primitive>());
     throw Exception("cannot convert to Null");
 }
-Local<Undefined> Local<Value>::asUndefined() const {
-    if (isUndefined()) return Local<Undefined>{val.As<v8::Primitive>()};
+Local<Undefined> Value::asUndefined() const {
+    if (isUndefined()) return ValueHelper::wrap<Undefined>(impl_.As<v8::Primitive>());
     throw Exception("cannot convert to Undefined");
 }
-Local<Boolean> Local<Value>::asBoolean() const {
-    if (isBoolean()) return Local<Boolean>{val.As<v8::Boolean>()};
+Local<Boolean> Value::asBoolean() const {
+    if (isBoolean()) return ValueHelper::wrap<Boolean>(impl_.As<v8::Boolean>());
     throw Exception("cannot convert to Boolean");
 }
-Local<Number> Local<Value>::asNumber() const {
-    if (isNumber()) return Local<Number>{val.As<v8::Number>()};
+Local<Number> Value::asNumber() const {
+    if (isNumber()) return ValueHelper::wrap<Number>(impl_.As<v8::Number>());
     throw Exception("cannot convert to Number");
 }
-Local<BigInt> Local<Value>::asBigInt() const {
-    if (isBigInt()) return Local<BigInt>{val.As<v8::BigInt>()};
+Local<BigInt> Value::asBigInt() const {
+    if (isBigInt()) return ValueHelper::wrap<BigInt>(impl_.As<v8::BigInt>());
     throw Exception("cannot convert to BigInt");
 }
-Local<String> Local<Value>::asString() const {
-    if (isString()) return Local<String>{val.As<v8::String>()};
+Local<String> Value::asString() const {
+    if (isString()) return ValueHelper::wrap<String>(impl_.As<v8::String>());
     throw Exception("cannot convert to String");
 }
-Local<Symbol> Local<Value>::asSymbol() const {
-    if (isSymbol()) return Local<Symbol>{val.As<v8::Symbol>()};
+Local<Symbol> Value::asSymbol() const {
+    if (isSymbol()) return ValueHelper::wrap<Symbol>(impl_.As<v8::Symbol>());
     throw Exception("cannot convert to Symbol");
 }
-Local<Object> Local<Value>::asObject() const {
-    if (isObject()) return Local<Object>{val.As<v8::Object>()};
+Local<Object> Value::asObject() const {
+    if (isObject()) return ValueHelper::wrap<Object>(impl_.As<v8::Object>());
     throw Exception("cannot convert to Object");
 }
-Local<Array> Local<Value>::asArray() const {
-    if (isArray()) return Local<Array>{val.As<v8::Array>()};
+Local<Array> Value::asArray() const {
+    if (isArray()) return ValueHelper::wrap<Array>(impl_.As<v8::Array>());
     throw Exception("cannot convert to Array");
 }
-Local<Function> Local<Value>::asFunction() const {
-    if (isFunction()) return Local<Function>{val.As<v8::Function>()};
+Local<Function> Value::asFunction() const {
+    if (isFunction()) return ValueHelper::wrap<Function>(impl_.As<v8::Function>());
     throw Exception("cannot convert to Function");
 }
-Local<Promise> Local<Value>::asPromise() const {
-    if (isPromise()) return Local<Promise>{val.As<v8::Promise>()};
+Local<Promise> Value::asPromise() const {
+    if (isPromise()) return ValueHelper::wrap<Promise>(impl_.As<v8::Promise>());
     throw Exception("cannot convert to Promise");
 }
-Local<Proxy> Local<Value>::asProxy() const {
-    if (isProxy()) return Local<Proxy>{val.As<v8::Proxy>()};
+Local<Proxy> Value::asProxy() const {
+    if (isProxy()) return ValueHelper::wrap<Proxy>(impl_.As<v8::Proxy>());
     throw Exception("cannot convert to Proxy");
 }
 
-void Local<Value>::reset() { val.Clear(); }
+Local<String> Value::toString() {
+    if (isNull()) return String::newString("null");
+    if (isUndefined()) return String::newString("undefined");
+    auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
+    v8::TryCatch vtry{isolate};
+    auto         maybe = impl_->ToString(ctx);
+    /* TODO: Add MaybeLocal Check */
+    return ValueHelper::wrap<String>(maybe.ToLocalChecked());
+}
+
+void Value::reset() { impl_.Clear(); }
+
+bool Value::strictlyEquals(Value const& other) const { return impl_->StrictEquals(other.impl_); }
 
 
-#define IMPL_SPECIALIZATION_LOCAL(VALUE)                                                                               \
-    Local<VALUE>::~Local() = default;                                                                                  \
-    Local<VALUE>::Local(Local<VALUE> const& cp) : val(cp.val) {}                                                       \
-    Local<VALUE>::Local(Local<VALUE>&& mv) noexcept : val(mv.val) { mv.val.Clear(); }                                  \
-    Local<VALUE>& Local<VALUE>::operator=(Local const& cp) {                                                           \
-        if (&cp != this) {                                                                                             \
-            val = cp.val;                                                                                              \
-        }                                                                                                              \
-        return *this;                                                                                                  \
-    }                                                                                                                  \
-    Local<VALUE>& Local<VALUE>::operator=(Local&& mv) noexcept {                                                       \
-        if (&mv != this) {                                                                                             \
-            val = mv.val;                                                                                              \
-            mv.val.Clear();                                                                                            \
-        }                                                                                                              \
-        return *this;                                                                                                  \
-    }                                                                                                                  \
-    Local<String> Local<VALUE>::toString() {                                                                           \
-        if (asValue().isNull()) return String::newString("null");                                                      \
-        if (asValue().isUndefined()) return String::newString("undefined");                                            \
-        auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();                                  \
-        v8::TryCatch vtry{isolate};                                                                                    \
-        auto         maybe = val->ToString(ctx);                                                                       \
-        /* TODO: Add MaybeLocal Check */                                                                               \
-        return Local<String>{maybe.ToLocalChecked()};                                                                  \
-    }                                                                                                                  \
-    bool Local<VALUE>::operator==(Local<Value> const& other) const { return val->StrictEquals(other.val); }
-
-#define IMPL_SPECALIZATION_AS_VALUE(VALUE)                                                                             \
-    Local<Value> Local<VALUE>::asValue() const { return Local<Value>{val.As<v8::Value>()}; }
-
-#define IMPL_DECL_BACKEND_IMPL_TYPE(VALUE)                                                                             \
-    Local<VALUE>::Local(BackendType v8Type) : val{v8Type} {                                                            \
-        /* if (val.IsEmpty()) throw Exception("Incorrect reference, v8::Local<T> is empty"); */                        \
-    }
+bool     Boolean::getValue() const { return impl_.As<v8::Boolean>()->Value(); }
+Boolean::operator bool() const { return impl_.As<v8::Boolean>()->Value(); }
 
 
-IMPL_SPECIALIZATION_LOCAL(Value)
-IMPL_DECL_BACKEND_IMPL_TYPE(Value)
-
-IMPL_SPECIALIZATION_LOCAL(Null);
-IMPL_SPECALIZATION_AS_VALUE(Null);
-IMPL_DECL_BACKEND_IMPL_TYPE(Null);
-
-IMPL_SPECIALIZATION_LOCAL(Undefined);
-IMPL_SPECALIZATION_AS_VALUE(Undefined);
-IMPL_DECL_BACKEND_IMPL_TYPE(Undefined);
-
-IMPL_SPECIALIZATION_LOCAL(Boolean);
-IMPL_SPECALIZATION_AS_VALUE(Boolean);
-IMPL_DECL_BACKEND_IMPL_TYPE(Boolean);
-bool            Local<Boolean>::getValue() const { return val->Value(); }
-Local<Boolean>::operator bool() const { return val->Value(); }
-
-IMPL_SPECIALIZATION_LOCAL(Number);
-IMPL_SPECALIZATION_AS_VALUE(Number);
-IMPL_DECL_BACKEND_IMPL_TYPE(Number);
-int    Local<Number>::getInt32() const { return static_cast<int>(val->Value()); }
-float  Local<Number>::getFloat() const { return static_cast<float>(val->Value()); }
-double Local<Number>::getDouble() const { return val->Value(); }
+int    Number::getInt32() const { return static_cast<int>(impl_.As<v8::Number>()->Value()); }
+float  Number::getFloat() const { return static_cast<float>(impl_.As<v8::Number>()->Value()); }
+double Number::getDouble() const { return impl_.As<v8::Number>()->Value(); }
 
 
-IMPL_SPECIALIZATION_LOCAL(BigInt);
-IMPL_SPECALIZATION_AS_VALUE(BigInt);
-IMPL_DECL_BACKEND_IMPL_TYPE(BigInt);
-int64_t Local<BigInt>::getInt64() const {
+int64_t BigInt::getInt64() const {
     bool lossless = false;
-    auto v        = val->Int64Value(&lossless);
+    auto v        = impl_.As<v8::BigInt>()->Int64Value(&lossless);
     if (!lossless) {
         throw Exception("BigInt value is out of int64 range", ExceptionType::TypeError);
     }
     return v;
 }
-uint64_t Local<BigInt>::getUint64() const {
+uint64_t BigInt::getUint64() const {
     bool lossless = false;
-    auto v        = val->Uint64Value(&lossless);
+    auto v        = impl_.As<v8::BigInt>()->Uint64Value(&lossless);
     if (!lossless) {
         throw Exception("BigInt value is out of uint64 range (or negative)", ExceptionType::TypeError);
     }
@@ -170,13 +135,10 @@ uint64_t Local<BigInt>::getUint64() const {
 }
 
 
-IMPL_SPECIALIZATION_LOCAL(String);
-IMPL_SPECALIZATION_AS_VALUE(String);
-IMPL_DECL_BACKEND_IMPL_TYPE(String);
-int         Local<String>::length() const { return val->Length(); }
-std::string Local<String>::getValue() const {
+int         String::length() const { return impl_.As<v8::String>()->Length(); }
+std::string String::getValue() const {
     auto                  isolate = v8_backend::V8Helper::currentIsolateChecked();
-    v8::String::Utf8Value utf8(isolate, val);
+    v8::String::Utf8Value utf8(isolate, impl_);
     if (*utf8 == nullptr) {
         throw Exception("Cannot convert v8::String to std::string");
     }
@@ -184,64 +146,54 @@ std::string Local<String>::getValue() const {
 }
 
 
-IMPL_SPECIALIZATION_LOCAL(Symbol);
-IMPL_SPECALIZATION_AS_VALUE(Symbol);
-IMPL_DECL_BACKEND_IMPL_TYPE(Symbol);
-Local<Value> Local<Symbol>::getDescription() {
+Local<Value> Symbol::getDescription() {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    auto maybe   = val->Description(isolate);
-    return Local<Value>{maybe};
+    auto maybe   = impl_.As<v8::Symbol>()->Description(isolate);
+    return ValueHelper::wrap<Value>(maybe);
 }
 
 
-IMPL_SPECIALIZATION_LOCAL(Object);
-IMPL_SPECALIZATION_AS_VALUE(Object);
-IMPL_DECL_BACKEND_IMPL_TYPE(Object);
-Local<Object>::Local(Local<Function> const& from) : val{from.val} {}
-Local<Object>::Local(Local<Array> const& from) : val{from.val} {}
-Local<Object>::Local(Local<Promise> const& from) : val{from.val} {}
-Local<Object>::Local(Local<Proxy> const& from) : val{from.val} {}
-bool Local<Object>::has(Local<String> const& key) const {
+bool Object::has(Local<String> const& key) const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Has(ctx, key.val);
+    auto         maybe = impl_.As<v8::Object>()->Has(ctx, ValueHelper::unwrap(key));
     if (maybe.IsNothing()) {
         v8_backend::V8Helper::rethrowException(vtry); // trap exception, not a falsy result
     }
     return maybe.FromJust();
 }
 
-Local<Value> Local<Object>::get(Local<String> const& key) const {
+Local<Value> Object::get(Local<String> const& key) const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Get(ctx, key.val);
+    auto         maybe = impl_.As<v8::Object>()->Get(ctx, ValueHelper::unwrap(key));
     v8_backend::V8Helper::rethrowException(vtry);
-    return Local<Value>{maybe.ToLocalChecked()};
+    return ValueHelper::wrap<Value>(maybe.ToLocalChecked());
 }
 
-void Local<Object>::set(Local<String> const& key, Local<Value> const& value) {
+void Object::set(Local<String> const& key, Local<Value> const& value) {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Set(ctx, key.val, value.val);
+    auto         maybe = impl_.As<v8::Object>()->Set(ctx, ValueHelper::unwrap(key), ValueHelper::unwrap(value));
     if (maybe.IsNothing()) {
         v8_backend::V8Helper::rethrowException(vtry); // trap exception, not a failed write
     }
 }
 
-void Local<Object>::remove(Local<String> const& key) {
+void Object::remove(Local<String> const& key) {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Delete(ctx, key.val);
+    auto         maybe = impl_.As<v8::Object>()->Delete(ctx, ValueHelper::unwrap(key));
     if (maybe.IsNothing()) {
         v8_backend::V8Helper::rethrowException(vtry); // trap exception, not a failed delete
     }
 }
 
-std::vector<Local<String>> Local<Object>::getOwnPropertyNames() const {
+std::vector<Local<String>> Object::getOwnPropertyNames() const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
 
-    auto maybe = val->GetOwnPropertyNames(ctx);
+    auto maybe = impl_.As<v8::Object>()->GetOwnPropertyNames(ctx);
     v8_backend::V8Helper::rethrowException(vtry);
     auto array = maybe.ToLocalChecked();
 
@@ -262,29 +214,30 @@ std::vector<Local<String>> Local<Object>::getOwnPropertyNames() const {
     return result;
 }
 
-bool Local<Object>::instanceof(Local<Value> const& type) const {
-    if (!type.isObject()) {
+bool Object::instanceof(Local<Value> const& type) const {
+    if (!type->isObject()) {
         return false;
     }
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
 
-    auto maybe = val->InstanceOf(ctx, type.asObject().val);
+    auto maybe = impl_.As<v8::Object>()->InstanceOf(ctx, ValueHelper::unwrap(type->asObject()).As<v8::Object>());
     if (maybe.IsNothing()) {
         v8_backend::V8Helper::rethrowException(vtry); // instanceof trap exception
     }
     return maybe.FromJust();
 }
 
-bool Local<Object>::defineOwnProperty(
-    Local<String> const& key,
-    Local<Value> const&  value,
-    PropertyAttribute    attrs
-) const {
+bool Object::defineOwnProperty(Local<String> const& key, Local<Value> const& value, PropertyAttribute attrs) const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
 
-    auto maybe = val->DefineOwnProperty(ctx, key.val, value.val, v8_backend::V8Helper::castAttribute(attrs));
+    auto maybe = impl_.As<v8::Object>()->DefineOwnProperty(
+        ctx,
+        ValueHelper::unwrap(key).As<v8::Name>(),
+        ValueHelper::unwrap(value),
+        v8_backend::V8Helper::castAttribute(attrs)
+    );
     if (maybe.IsNothing()) {
         v8_backend::V8Helper::rethrowException(vtry); // trap exception, not a rejected definition
     }
@@ -292,66 +245,62 @@ bool Local<Object>::defineOwnProperty(
 }
 
 // todo: wait PropertyDescriptor implementation
-// bool Local<Object>::defineProperty(Local<String> const& key, PropertyDescriptor& desc) const {
+// bool Object::defineProperty(Local<String> const& key, PropertyDescriptor& desc) const {
 //     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
 //     v8::TryCatch vtry{isolate};
-//     auto maybe = val->DefineProperty(ctx, key.val, desc);
+//     auto maybe = impl_.As<v8::Object>()->DefineProperty(ctx, key, desc);
 //     v8_backend::V8Helper::rethrowException(vtry);
 //     return maybe.ToChecked();
 // }
 
 
-IMPL_SPECIALIZATION_LOCAL(Array);
-IMPL_SPECALIZATION_AS_VALUE(Array);
-IMPL_DECL_BACKEND_IMPL_TYPE(Array);
-size_t Local<Array>::length() const { return static_cast<size_t>(val->Length()); }
+size_t Array::length() const { return static_cast<size_t>(impl_.As<v8::Array>()->Length()); }
 
-Local<Value> Local<Array>::get(size_t index) const {
+Local<Value> Array::get(size_t index) const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Get(ctx, static_cast<uint32_t>(index));
+    auto         maybe = impl_.As<v8::Array>()->Get(ctx, static_cast<uint32_t>(index));
     v8_backend::V8Helper::rethrowException(vtry);
-    return Local<Value>{maybe.ToLocalChecked()};
+    return ValueHelper::wrap<Value>(maybe.ToLocalChecked());
 }
 
-void Local<Array>::set(size_t index, Local<Value> const& value) {
+void Array::set(size_t index, Local<Value> const& value) {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Set(ctx, static_cast<uint32_t>(index), value.val);
+    auto         maybe = impl_.As<v8::Array>()->Set(ctx, static_cast<uint32_t>(index), ValueHelper::unwrap(value));
     if (maybe.IsNothing()) {
         v8_backend::V8Helper::rethrowException(vtry); // trap exception, not a failed write
     }
 }
 
-void Local<Array>::push(Local<Value> const& value) {
+void Array::push(Local<Value> const& value) {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Set(ctx, val->Length(), value.val);
+    auto         arr   = impl_.As<v8::Array>();
+    auto         maybe = arr->Set(ctx, arr->Length(), ValueHelper::unwrap(value));
     if (maybe.IsNothing()) {
         v8_backend::V8Helper::rethrowException(vtry); // trap exception, not a failed write
     }
 }
 
-void Local<Array>::clear() {
+void Array::clear() {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
 
     // Method 1: Set length = 0
     auto len_str = v8::String::NewFromUtf8Literal(isolate, "length");
-    auto maybe   = val->Set(ctx, len_str, v8::Integer::New(isolate, 0));
+    auto maybe   = impl_.As<v8::Array>()->Set(ctx, len_str, v8::Integer::New(isolate, 0));
     if (maybe.IsNothing()) {
         v8_backend::V8Helper::rethrowException(vtry); // trap exception, not a failed write
     }
 }
 
-IMPL_SPECIALIZATION_LOCAL(Function);
-IMPL_SPECALIZATION_AS_VALUE(Function);
-IMPL_DECL_BACKEND_IMPL_TYPE(Function);
-bool Local<Function>::isAsyncFunction() const { return val->IsAsyncFunction(); }
 
-bool Local<Function>::isConstructor() const { return val->IsConstructor(); }
+bool Function::isAsyncFunction() const { return impl_.As<v8::Function>()->IsAsyncFunction(); }
 
-Local<Value> Local<Function>::call(Local<Value> const& thiz, std::span<const Local<Value>> args) const {
+bool Function::isConstructor() const { return impl_.As<v8::Function>()->IsConstructor(); }
+
+Local<Value> Function::call(Local<Value> const& thiz, std::span<const Local<Value>> args) const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
 
@@ -366,14 +315,14 @@ Local<Value> Local<Function>::call(Local<Value> const& thiz, std::span<const Loc
         argv = reinterpret_cast<v8::Local<v8::Value>*>(const_cast<Local<Value>*>(args.data()));
     }
 
-    auto result = val->Call(ctx, thiz.val, argc, argv);
+    auto result = impl_.As<v8::Function>()->Call(ctx, ValueHelper::unwrap(thiz), argc, argv);
     v8_backend::V8Helper::rethrowException(vtry);
-    return Local<Value>{result.ToLocalChecked()};
+    return ValueHelper::wrap<Value>(result.ToLocalChecked());
 }
 
-Local<Value> Local<Function>::callAsConstructor(std::span<const Local<Value>> args) const {
+Local<Value> Function::callAsConstructor(std::span<const Local<Value>> args) const {
     if (!isConstructor()) {
-        throw std::logic_error("Local<Function>::callAsConstructor called on non-constructor");
+        throw std::logic_error("Function::callAsConstructor called on non-constructor");
     }
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
     v8::TryCatch vtry{isolate};
@@ -389,24 +338,10 @@ Local<Value> Local<Function>::callAsConstructor(std::span<const Local<Value>> ar
         argv = reinterpret_cast<v8::Local<v8::Value>*>(const_cast<Local<Value>*>(args.data()));
     }
 
-    auto result = val->CallAsConstructor(ctx, argc, argv);
+    auto result = impl_.As<v8::Function>()->CallAsConstructor(ctx, argc, argv);
     v8_backend::V8Helper::rethrowException(vtry);
-    return Local<Value>{result.ToLocalChecked()};
+    return ValueHelper::wrap<Value>(result.ToLocalChecked());
 }
-
-
-IMPL_SPECIALIZATION_LOCAL(Promise);
-IMPL_SPECALIZATION_AS_VALUE(Promise);
-IMPL_DECL_BACKEND_IMPL_TYPE(Promise);
-
-IMPL_SPECIALIZATION_LOCAL(Proxy);
-IMPL_SPECALIZATION_AS_VALUE(Proxy);
-IMPL_DECL_BACKEND_IMPL_TYPE(Proxy);
-
-
-#undef IMPL_SPECALIZATION_LOCAL
-#undef IMPL_SPECALIZATION_AS_VALUE
-#undef IMPL_DECL_BACKEND_IMPL_TYPE
 
 
 // Display and instantiate all handles to avoid undefined symbols

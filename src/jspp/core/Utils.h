@@ -133,16 +133,16 @@ inline Local<Object> getParentNamespaceObject(Local<Object> obj, std::string_vie
 
         auto key = String::newString(segment);
 
-        if (!current.has(key)) {
+        if (!current->has(key)) {
             auto new_obj = Object::newObject();
-            current.set(key, new_obj);
+            current->set(key, new_obj);
             current = new_obj;
         } else {
-            auto value = current.get(key);
-            if (!value.isObject()) [[unlikely]] {
+            auto value = current->get(key);
+            if (!value->isObject()) [[unlikely]] {
                 throw Exception(std::format("Namespace segment '{}' is not an object in: {}", segment, ns));
             }
-            current = value.asObject();
+            current = value->asObject();
         }
 
         pos = (dot == std::string_view::npos) ? parent_path.size() : dot + 1;
@@ -183,7 +183,7 @@ inline void mountNamespace(Local<Object> obj, std::string_view ns, Local<Value> 
     }
 
     auto key = String::newString(leaf);
-    parent.set(key, value);
+    parent->set(key, value);
 }
 
 

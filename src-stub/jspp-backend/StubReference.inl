@@ -38,12 +38,12 @@ Global<T>::~Global() {
 
 template <typename T>
 Local<T> Global<T>::get() const {
-    return Local<T>{impl}; // TODO: impl this
+    return ValueHelper::wrap<T>(impl); // TODO: impl this
 }
 
 template <typename T>
 Local<Value> Global<T>::getValue() const {
-    return Local<Value>{impl}; // TODO: impl this
+    return ValueHelper::wrap<Value>(impl); // TODO: impl this
 }
 
 template <typename T>
@@ -100,12 +100,12 @@ Weak<T>::~Weak() {
 
 template <typename T>
 Local<T> Weak<T>::get() const {
-    return Local<T>{impl}; // TODO: impl this
+    return ValueHelper::wrap<T>(impl); // TODO: impl this
 }
 
 template <typename T>
 Local<Value> Weak<T>::getValue() const {
-    return Local<Value>{impl}; // TODO: impl this
+    return ValueHelper::wrap<Value>(impl); // TODO: impl this
 }
 
 template <typename T>

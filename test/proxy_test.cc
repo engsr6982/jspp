@@ -22,8 +22,7 @@ struct ProxyTestFixture {
 static void drainMicrotasks(jspp::Engine& engine) {
 #ifdef JSPP_BACKEND_QUICKJS
     engine.pumpPendingJobs();
-    while (engine.getJobQueue()->loopOnce()) {
-    }
+    while (engine.getJobQueue()->loopOnce()) {}
 #else
     (void)engine.evalScript(jspp::String::newString("0"));
 #endif
@@ -43,51 +42,42 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy: C++ handler traps are synchronous") {
     int         setValue = 0;
 
     auto handler = Object::newObject();
-    handler.set(
-        String::newString("get"),
-        Function::newFunction([&](Arguments const& a) -> Local<Value> {
-            getCalled = true; // (target, key, receiver)
-            gotKey    = a[1].asString().getValue();
-            return a[0].asObject().get(a[1].asString()); // forward to target
-        })
-    );
-    handler.set(
-        String::newString("set"),
-        Function::newFunction([&](Arguments const& a) -> Local<Value> {
-            setCalled = true;
-            setKey    = a[1].asString().getValue();
-            setValue  = a[2].asNumber().getInt32();
-            a[0].asObject().set(a[1].asString(), a[2]);
-            return Boolean::newBoolean(true);
-        })
-    );
-    handler.set(
-        String::newString("has"),
-        Function::newFunction([&](Arguments const& a) -> Local<Value> {
-            hasCalled = true;
-            return Boolean::newBoolean(true);
-        })
-    );
+    handler->set(String::newString("get"), Function::newFunction([&](Arguments const& a) -> Local<Value> {
+                     getCalled = true; // (target, key, receiver)
+                     gotKey    = a[1]->asString()->getValue();
+                     return a[0]->asObject()->get(a[1]->asString()); // forward to target
+                 }));
+    handler->set(String::newString("set"), Function::newFunction([&](Arguments const& a) -> Local<Value> {
+                     setCalled = true;
+                     setKey    = a[1]->asString()->getValue();
+                     setValue  = a[2]->asNumber()->getInt32();
+                     a[0]->asObject()->set(a[1]->asString(), a[2]);
+                     return Boolean::newBoolean(true);
+                 }));
+    handler->set(String::newString("has"), Function::newFunction([&](Arguments const& a) -> Local<Value> {
+                     hasCalled = true;
+                     return Boolean::newBoolean(true);
+                 }));
 
     auto target = Object::newObject();
-    target.set(String::newString("v"), Number::newNumber(7));
+    target->set(String::newString("v"), Number::newNumber(7));
 
     auto proxy = Proxy::newProxy(target, handler);
-    auto obj   = proxy.asValue().asObject();
+    auto obj   = proxy->asValue()->asObject();
 
     // Proxy operations do not become asynchronous: traps must have run by the
     // time the operation returns; no microtask draining below.
-    REQUIRE(obj.get(String::newString("v")).asNumber().getInt32() == 7);
+    REQUIRE(obj->get(String::newString("v"))->asNumber()->getInt32() == 7);
     REQUIRE(getCalled);
     REQUIRE(gotKey == "v");
 
-    obj.set(String::newString("v"), Number::newNumber(8));
+    obj->set(String::newString("v"), Number::newNumber(8));
     REQUIRE(setCalled);
     REQUIRE(setKey == "v");
     REQUIRE(setValue == 8);
-    REQUIRE(target.get(String::newString("v")).asNumber().getInt32() == 8); // trap forwarded the write
+    REQUIRE(target->get(String::newString("v"))->asNumber()->getInt32() == 8); // trap forwarded the write
 
-    (void)obj.has(String::newString("v"));
+    (void)obj->has(String::newString("v"));
     REQUIRE(hasCalled);
 }
 
@@ -105,20 +95,20 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy: introspection of target, handler and 
         globalThis.h  = {};
         globalThis.px = new Proxy(globalThis.t, globalThis.h);
     )"));
-    auto proxy = engine->evalScript(String::newString("globalThis.px")).asProxy();
-    REQUIRE(proxy.asValue().isProxy());
+    auto proxy = engine->evalScript(String::newString("globalThis.px"))->asProxy();
+    REQUIRE(proxy->asValue()->isProxy());
 
-    engine->globalThis().set(String::newString("tt"), proxy.target());
-    engine->globalThis().set(String::newString("hh"), proxy.handler());
-    REQUIRE(engine->evalScript(String::newString("globalThis.tt === globalThis.t")).asBoolean().getValue());
-    REQUIRE(engine->evalScript(String::newString("globalThis.hh === globalThis.h")).asBoolean().getValue());
+    engine->globalThis()->set(String::newString("tt"), proxy->target());
+    engine->globalThis()->set(String::newString("hh"), proxy->handler());
+    REQUIRE(engine->evalScript(String::newString("globalThis.tt === globalThis.t"))->asBoolean()->getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.hh === globalThis.h"))->asBoolean()->getValue());
 
     // A script-side revocable proxy: holding and introspecting it stays valid,
     // with target/handler becoming null once revoked.
     engine->evalScript(String::newString("globalThis.rv = Proxy.revocable({}, {}); globalThis.rv.revoke();"));
-    auto revoked = engine->evalScript(String::newString("globalThis.rv.proxy")).asProxy();
-    REQUIRE(revoked.target().isNull());
-    REQUIRE(revoked.handler().isNull());
+    auto revoked = engine->evalScript(String::newString("globalThis.rv.proxy"))->asProxy();
+    REQUIRE(revoked->target()->isNull());
+    REQUIRE(revoked->handler()->isNull());
 }
 
 
@@ -131,40 +121,43 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy: type recognition") {
     EngineScope scope{engine.get()};
 
     // Every proxy is recognized as a proxy, regardless of its target kind.
-    for (auto const* expr : {"new Proxy({}, {})", "new Proxy([], {})", "new Proxy(function(){}, {})",
-                             "new Proxy(Promise.resolve(1), {})"}) {
+    for (auto const* expr :
+         {"new Proxy({}, {})",
+          "new Proxy([], {})",
+          "new Proxy(function(){}, {})",
+          "new Proxy(Promise.resolve(1), {})"}) {
         CAPTURE(expr);
         auto value = engine->evalScript(String::newString(expr));
-        REQUIRE(value.isProxy());
-        REQUIRE(value.kind() == ValueKind::kProxy);
-        REQUIRE(value.asProxy().target().isObject());
+        REQUIRE(value->isProxy());
+        REQUIRE(value->kind() == ValueKind::kProxy);
+        REQUIRE(value->asProxy()->target()->isObject());
     }
 
     // Object-target proxy keeps object capabilities.
     auto objectProxy = engine->evalScript(String::newString("new Proxy({}, {})"));
-    REQUIRE(objectProxy.isObject());
-    REQUIRE_NOTHROW(objectProxy.asObject());
+    REQUIRE(objectProxy->isObject());
+    REQUIRE_NOTHROW(objectProxy->asObject());
 
     // Function-target proxy: callable, and still an object (ECMA: functions
     // are objects; ProxyCreate grants callability from the target).
     auto fnProxy = engine->evalScript(String::newString("new Proxy(function (x) { return x + 1; }, {})"));
-    REQUIRE(fnProxy.isObject());
-    REQUIRE(fnProxy.isFunction());
-    auto callResult = fnProxy.asFunction().call(Local<Value>{}, {Number::newNumber(5)});
-    REQUIRE(callResult.asNumber().getInt32() == 6);
+    REQUIRE(fnProxy->isObject());
+    REQUIRE(fnProxy->isFunction());
+    auto callResult = fnProxy->asFunction()->call(Local<Value>{}, {Number::newNumber(5)});
+    REQUIRE(callResult->asNumber()->getInt32() == 6);
 
     // The same contract holds for plain functions.
     auto plainFn = engine->evalScript(String::newString("(function () {})"));
-    REQUIRE(plainFn.isObject());
-    REQUIRE(plainFn.isFunction());
+    REQUIRE(plainFn->isObject());
+    REQUIRE(plainFn->isFunction());
 
     // Non-proxies are unaffected.
     for (auto const* expr : {"({})", "({ then() {} })", "null", "undefined", "42", "Promise.resolve(1)"}) {
         CAPTURE(expr);
         auto value = engine->evalScript(String::newString(expr));
-        REQUIRE_FALSE(value.isProxy());
-        REQUIRE(value.kind() != ValueKind::kProxy);
-        REQUIRE_THROWS_AS(value.asProxy(), Exception);
+        REQUIRE_FALSE(value->isProxy());
+        REQUIRE(value->kind() != ValueKind::kProxy);
+        REQUIRE_THROWS_AS(value->asProxy(), Exception);
     }
 }
 
@@ -180,8 +173,8 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy: isArray is an engine-native type quer
     // for proxies, while script-side Array.isArray (ECMA IsArray) punches
     // through to the target. Upgrading isArray() semantics is a separate
     // contract question, deliberately out of scope here.
-    REQUIRE_FALSE(value.isArray());
-    REQUIRE(engine->evalScript(String::newString("Array.isArray(globalThis.arrProxy)")).asBoolean().getValue());
+    REQUIRE_FALSE(value->isArray());
+    REQUIRE(engine->evalScript(String::newString("Array.isArray(globalThis.arrProxy)"))->asBoolean()->getValue());
 }
 
 
@@ -200,11 +193,11 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy: invariant violations throw TypeError"
     using namespace jspp;
     EngineScope scope{engine.get()};
 
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("makeFixedTarget"),
         Function::newFunction([](Arguments const&) -> Local<Value> {
             auto target = Object::newObject();
-            (void)target.defineOwnProperty(
+            (void)target->defineOwnProperty(
                 String::newString("fixed"),
                 Number::newNumber(1),
                 PropertyAttribute::ReadOnly | PropertyAttribute::DontEnum | PropertyAttribute::DontDelete
@@ -225,22 +218,24 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy: invariant violations throw TypeError"
             globalThis.getOk = (e instanceof TypeError) ? 'TypeError' : 'other';
         }
     )"));
-    REQUIRE(engine->evalScript(String::newString("globalThis.getOk")).asString().getValue() == "TypeError");
+    REQUIRE(engine->evalScript(String::newString("globalThis.getOk"))->asString()->getValue() == "TypeError");
 
     {
         // the same read through the C++ API: the propagated jspp::Exception
         // must carry the engine's invariant TypeError (classified by routing
         // the underlying error object back into a script check)
-        auto  proxy = engine->evalScript(String::newString("globalThis.getLiar")).asProxy();
-        bool  threw = false;
+        auto proxy = engine->evalScript(String::newString("globalThis.getLiar"))->asProxy();
+        bool threw = false;
         try {
-            (void)proxy.asValue().asObject().get(String::newString("fixed"));
+            (void)proxy->asValue()->asObject()->get(String::newString("fixed"));
         } catch (Exception const& e) {
             threw = true;
-            engine->globalThis().set(String::newString("lastError"), e.exception());
+            engine->globalThis()->set(String::newString("lastError"), e.exception());
         }
         REQUIRE(threw);
-        REQUIRE(engine->evalScript(String::newString("globalThis.lastError instanceof TypeError")).asBoolean().getValue());
+        REQUIRE(
+            engine->evalScript(String::newString("globalThis.lastError instanceof TypeError"))->asBoolean()->getValue()
+        );
     }
 
     // set trap claiming a successful write to the same kind of property
@@ -255,19 +250,21 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy: invariant violations throw TypeError"
             globalThis.setOk = (e instanceof TypeError) ? 'TypeError' : 'other';
         }
     )"));
-    REQUIRE(engine->evalScript(String::newString("globalThis.setOk")).asString().getValue() == "TypeError");
+    REQUIRE(engine->evalScript(String::newString("globalThis.setOk"))->asString()->getValue() == "TypeError");
 
     {
-        auto proxy = engine->evalScript(String::newString("globalThis.setLiar")).asProxy();
+        auto proxy = engine->evalScript(String::newString("globalThis.setLiar"))->asProxy();
         bool threw = false;
         try {
-            proxy.asValue().asObject().set(String::newString("fixed"), Number::newNumber(2));
+            proxy->asValue()->asObject()->set(String::newString("fixed"), Number::newNumber(2));
         } catch (Exception const& e) {
             threw = true;
-            engine->globalThis().set(String::newString("lastError"), e.exception());
+            engine->globalThis()->set(String::newString("lastError"), e.exception());
         }
         REQUIRE(threw);
-        REQUIRE(engine->evalScript(String::newString("globalThis.lastError instanceof TypeError")).asBoolean().getValue());
+        REQUIRE(
+            engine->evalScript(String::newString("globalThis.lastError instanceof TypeError"))->asBoolean()->getValue()
+        );
     }
 }
 
@@ -306,14 +303,14 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy with promises") {
         (async () => { globalThis.done = await globalThis.thenableProxy; })();
     )"));
     drainMicrotasks(*engine);
-    REQUIRE(engine->evalScript(String::newString("globalThis.done")).asString().getValue() == "via-proxy-thenable");
+    REQUIRE(engine->evalScript(String::newString("globalThis.done"))->asString()->getValue() == "via-proxy-thenable");
 
     // (b) a native promise behind a transparent proxy: no promise internal
     //     slots propagate, so await rejects with TypeError
     auto promiseProxy = engine->evalScript(String::newString("new Proxy(Promise.resolve(42), {})"));
-    REQUIRE(promiseProxy.isProxy());
-    REQUIRE_FALSE(promiseProxy.isPromise());
-    engine->globalThis().set(String::newString("px2"), promiseProxy);
+    REQUIRE(promiseProxy->isProxy());
+    REQUIRE_FALSE(promiseProxy->isPromise());
+    engine->globalThis()->set(String::newString("px2"), promiseProxy);
     engine->evalScript(String::newString(R"(
         globalThis.done = 'unset';
         (async () => {
@@ -322,7 +319,7 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy with promises") {
         })();
     )"));
     drainMicrotasks(*engine);
-    REQUIRE(engine->evalScript(String::newString("globalThis.done")).asString().getValue() == "err:true");
+    REQUIRE(engine->evalScript(String::newString("globalThis.done"))->asString()->getValue() == "err:true");
 
     // (c) a custom get trap binding then back to the target restores await,
     //     a handler-provided compatibility, not an automatic proxy capability
@@ -340,7 +337,7 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy with promises") {
         (async () => { globalThis.done = await globalThis.boundThenProxy; })();
     )"));
     drainMicrotasks(*engine);
-    REQUIRE(engine->evalScript(String::newString("globalThis.done")).asNumber().getInt32() == 42);
+    REQUIRE(engine->evalScript(String::newString("globalThis.done"))->asNumber()->getInt32() == 42);
 }
 
 
@@ -357,34 +354,25 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy interop: native traps driven from scri
     std::string thrownMessage;
 
     auto handler = Object::newObject();
-    handler.set(
-        String::newString("get"),
-        Function::newFunction([&](Arguments const& a) -> Local<Value> {
-            getCalled = true;
-            gotKey    = a[1].asString().getValue();
-            if (gotKey == "boom") {
-                throw Exception{"trap-boom"}; // must propagate to the script side
-            }
-            return String::newString("native-value");
-        })
-    );
-    handler.set(
-        String::newString("set"),
-        Function::newFunction([&](Arguments const& /*a*/) -> Local<Value> {
-            setCalled = true;
-            return Boolean::newBoolean(true);
-        })
-    );
-    handler.set(
-        String::newString("has"),
-        Function::newFunction([&](Arguments const& a) -> Local<Value> {
-            hasChecked = true;
-            return Boolean::newBoolean(a[1].asString().getValue() == "answer");
-        })
-    );
+    handler->set(String::newString("get"), Function::newFunction([&](Arguments const& a) -> Local<Value> {
+                     getCalled = true;
+                     gotKey    = a[1]->asString()->getValue();
+                     if (gotKey == "boom") {
+                         throw Exception{"trap-boom"}; // must propagate to the script side
+                     }
+                     return String::newString("native-value");
+                 }));
+    handler->set(String::newString("set"), Function::newFunction([&](Arguments const& /*a*/) -> Local<Value> {
+                     setCalled = true;
+                     return Boolean::newBoolean(true);
+                 }));
+    handler->set(String::newString("has"), Function::newFunction([&](Arguments const& a) -> Local<Value> {
+                     hasChecked = true;
+                     return Boolean::newBoolean(a[1]->asString()->getValue() == "answer");
+                 }));
 
     auto proxy = Proxy::newProxy(Object::newObject(), handler);
-    engine->globalThis().set(String::newString("px"), proxy);
+    engine->globalThis()->set(String::newString("px"), proxy);
 
     // Script drives the proxy; the C++ traps fire during these operations.
     engine->evalScript(String::newString(R"(
@@ -399,9 +387,9 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy interop: native traps driven from scri
     REQUIRE(gotKey == "boom"); // last get
     REQUIRE(setCalled);
     REQUIRE(hasChecked);
-    REQUIRE(engine->evalScript(String::newString("globalThis.read")).asString().getValue() == "native-value");
-    REQUIRE(engine->evalScript(String::newString("globalThis.present")).asBoolean().getValue());
-    auto err = engine->evalScript(String::newString("globalThis.err")).asString().getValue();
+    REQUIRE(engine->evalScript(String::newString("globalThis.read"))->asString()->getValue() == "native-value");
+    REQUIRE(engine->evalScript(String::newString("globalThis.present"))->asBoolean()->getValue());
+    auto err = engine->evalScript(String::newString("globalThis.err"))->asString()->getValue();
     REQUIRE(err.find("trap-boom") != std::string::npos); // C++ exception reached the script
 }
 
@@ -423,19 +411,19 @@ TEST_CASE_METHOD(ProxyTestFixture, "Proxy interop: script traps driven from C++"
         });
     )"));
 
-    auto proxy = engine->evalScript(String::newString("globalThis.px")).asProxy();
-    auto obj   = proxy.asValue().asObject();
+    auto proxy = engine->evalScript(String::newString("globalThis.px"))->asProxy();
+    auto obj   = proxy->asValue()->asObject();
 
     // C++ drives the proxy; the script traps fire during these operations.
-    REQUIRE(obj.get(String::newString("v")).asNumber().getInt32() == 1);
+    REQUIRE(obj->get(String::newString("v"))->asNumber()->getInt32() == 1);
 
-    obj.set(String::newString("v"), Number::newNumber(9));
-    REQUIRE(obj.get(String::newString("v")).asNumber().getInt32() == 9); // trap persisted the write
+    obj->set(String::newString("v"), Number::newNumber(9));
+    REQUIRE(obj->get(String::newString("v"))->asNumber()->getInt32() == 9); // trap persisted the write
 
     // A trap-thrown script exception surfaces as jspp::Exception at the caller.
     bool threw = false;
     try {
-        (void)obj.get(String::newString("boom"));
+        (void)obj->get(String::newString("boom"));
     } catch (Exception const& e) {
         threw = true;
         REQUIRE(std::string(e.what()).find("script-trap-boom") != std::string::npos);

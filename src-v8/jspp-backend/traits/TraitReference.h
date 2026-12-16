@@ -1,6 +1,7 @@
 #pragma once
 
 #include "jspp/Macro.h"
+#include "jspp/core/Concepts.h"
 #include "jspp/core/Fwd.h"
 
 JSPP_WARNING_GUARD_BEGIN
@@ -92,8 +93,9 @@ public:
 
 namespace internal {
 
-template <typename T>
-struct ImplType<Local<T>> {
+/** Backend handle mapping for every Value-derived class. */
+template <concepts::ValueClass T>
+struct ImplType<T> {
     using type = v8::Local<V8Type_v<T>>;
 };
 

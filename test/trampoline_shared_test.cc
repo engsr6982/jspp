@@ -246,7 +246,7 @@ void registerAll(jspp::Engine& engine) {
 // Mounts a non-owning wrapper of a C++-owned host, plus a free function that converts its argument
 // to a shared_ptr, so both pass paths are reachable from script.
 void mountHost(jspp::Engine& engine, SharedHost& host) {
-    engine.globalThis().set(
+    engine.globalThis()->set(
         jspp::String::newString("openHost"), //
         jspp::Function::newFunction(
             jspp::binding::cpp_func(
@@ -255,13 +255,13 @@ void mountHost(jspp::Engine& engine, SharedHost& host) {
             )
         )
     );
-    engine.globalThis().set(
+    engine.globalThis()->set(
         jspp::String::newString("sharedOf"), //
         jspp::Function::newFunction(jspp::binding::cpp_func([](std::shared_ptr<UniqueTramp> inst) -> int {
             return inst ? 1 : 0;
         }))
     );
-    engine.globalThis().set(
+    engine.globalThis()->set(
         jspp::String::newString("takePlain"), //
         jspp::Function::newFunction(jspp::binding::cpp_func([](std::unique_ptr<PlainSharedTramp> inst) -> bool {
             return inst != nullptr;
@@ -283,7 +283,7 @@ void runFullGc(jspp::Engine& engine, int attempts = 40) {
 }
 
 std::string evalStr(jspp::Engine& engine, std::string const& expr) {
-    return engine.evalScript(jspp::String::newString(expr)).asString().getValue();
+    return engine.evalScript(jspp::String::newString(expr))->asString()->getValue();
 }
 
 // Runs a C++ call that dispatches into a script override inside its own handle frame. The dispatch

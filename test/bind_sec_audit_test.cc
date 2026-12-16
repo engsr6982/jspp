@@ -29,12 +29,12 @@
 namespace {
 
 struct SecBase {
-    SecBase() = default;
+    SecBase()          = default;
     virtual ~SecBase() = default;
 
     int value = 5;
 
-    int  add(int v) {
+    int add(int v) {
         value += v;
         return value;
     }
@@ -48,9 +48,9 @@ struct SecBase {
     // "reentrant callback" case below).
     int reentrant(int arg);
 
-    static int takesInt(int v) { return v; }
+    static int          takesInt(int v) { return v; }
     static unsigned int takesUint(unsigned int v) { return v; }
-    static double takesDouble(double v) { return v; }
+    static double       takesDouble(double v) { return v; }
 
     inline static int s_sharedDestructed = 0;
 };
@@ -63,9 +63,9 @@ struct SecShared {
 
 int SecBase::reentrant(int arg) {
     auto& engine = jspp::EngineScope::currentEngineChecked();
-    auto  cb     = engine.globalThis().get(jspp::String::newString("onReenter"));
-    if (cb.isFunction()) {
-        (void)cb.asFunction().call(jspp::Local<jspp::Value>{}, {jspp::Number::newNumber(arg)});
+    auto  cb     = engine.globalThis()->get(jspp::String::newString("onReenter"));
+    if (cb->isFunction()) {
+        (void)cb->asFunction()->call(jspp::Local<jspp::Value>{}, {jspp::Number::newNumber(arg)});
     }
     // The callback above may have dropped the last JS reference to this
     // instance and forced a GC. Touching the member afterwards must stay
@@ -101,7 +101,7 @@ void registerSecClasses(jspp::Engine& engine) {
     engine.registerClass(kSecBaseMeta);
     engine.registerClass(kSecSharedMeta);
     engine.registerClass(kSecNumMeta);
-    engine.globalThis().set(
+    engine.globalThis()->set(
         jspp::String::newString("makeSharedObj"),
         jspp::Function::newFunction(jspp::binding::cpp_func([]() -> std::shared_ptr<SecShared> {
             return makeShared();
@@ -110,11 +110,11 @@ void registerSecClasses(jspp::Engine& engine) {
 }
 
 int evalInt(jspp::Engine& engine, std::string const& expr) {
-    return engine.evalScript(jspp::String::newString(expr)).asNumber().getInt32();
+    return engine.evalScript(jspp::String::newString(expr))->asNumber()->getInt32();
 }
 
 std::string evalStr(jspp::Engine& engine, std::string const& expr) {
-    return engine.evalScript(jspp::String::newString(expr)).asString().getValue();
+    return engine.evalScript(jspp::String::newString(expr))->asString()->getValue();
 }
 
 void runFullGc(jspp::Engine& engine, int attempts = 10) {
@@ -184,9 +184,12 @@ TEST_CASE_METHOD(BindSecFixture, "BIND-SEC-002: proxies of forged objects as rec
         globalThis.after = 1 + 1;
     )"));
 
-    REQUIRE(evalStr(*engine, "globalThis.out.join('|')") == "TypeError,TypeError,TypeError|TypeError,TypeError,TypeError|TypeError,TypeError,TypeError");
+    REQUIRE(
+        evalStr(*engine, "globalThis.out.join('|')")
+        == "TypeError,TypeError,TypeError|TypeError,TypeError,TypeError|TypeError,TypeError,TypeError"
+    );
     // The get trap ran (extra JS executed) but the call was still rejected.
-    REQUIRE(engine->evalScript(String::newString("globalThis.trapRan")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.trapRan"))->asBoolean()->getValue());
     REQUIRE(evalInt(*engine, "globalThis.after") == 2);
 }
 
@@ -262,9 +265,9 @@ TEST_CASE_METHOD(BindSecFixture, "BIND-SEC-003: prototype and instanceof forgery
     )"));
 
     // expose the descriptor getter to later stages
-    engine->evalScript(String::newString(
-        "globalThis.descGet = () => Object.getOwnPropertyDescriptor(SecBase.prototype, 'value').get;"
-    ));
+    engine->evalScript(
+        String::newString("globalThis.descGet = () => Object.getOwnPropertyDescriptor(SecBase.prototype, 'value').get;")
+    );
 
     engine->evalScript(String::newString(R"(
         // (4) a subclass that never reaches super() returns a substitute
@@ -286,10 +289,12 @@ TEST_CASE_METHOD(BindSecFixture, "BIND-SEC-003: prototype and instanceof forgery
     // modes match). The thrown jspp::Exception is consumed while the engine
     // is alive, per the lifecycle note on jspp::Exception.
     {
-        engine->evalScript(String::newString(
-            "function F2() {}"
-            "Object.defineProperty(F2, Symbol.hasInstance, { value: function (v) { return true; } });"
-        ));
+        engine->evalScript(
+            String::newString(
+                "function F2() {}"
+                "Object.defineProperty(F2, Symbol.hasInstance, { value: function (v) { return true; } });"
+            )
+        );
         auto throws = [&] {
             return engine->evalScript(String::newString("'use strict'; delete F2[Symbol.hasInstance]; 0"));
         };
@@ -300,16 +305,16 @@ TEST_CASE_METHOD(BindSecFixture, "BIND-SEC-003: prototype and instanceof forgery
 
     engine->evalScript(String::newString("globalThis.after = 1 + 1;"));
 
-    REQUIRE(engine->evalScript(String::newString("globalThis.liarInstanceof")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.liarInstanceof"))->asBoolean()->getValue());
     REQUIRE(evalStr(*engine, "globalThis.o3") == "TypeError");
     REQUIRE(evalStr(*engine, "globalThis.o4") == "TypeError");
     REQUIRE(evalStr(*engine, "globalThis.o10") == "no-throw");
-    REQUIRE(evalInt(*engine, "globalThis.o10v") == 6); // real native call result
+    REQUIRE(evalInt(*engine, "globalThis.o10v") == 6);        // real native call result
     REQUIRE(evalStr(*engine, "globalThis.o5") == "no-throw"); // JS subclass with real super()
     REQUIRE(evalStr(*engine, "globalThis.o6") == "no-throw");
     REQUIRE(evalStr(*engine, "globalThis.o9") == "no-throw");
     REQUIRE(evalInt(*engine, "globalThis.o9v") == 8); // 5 + o5 + o6 + o9 increments
-    REQUIRE(engine->evalScript(String::newString("globalThis.noSuperInstanceof")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.noSuperInstanceof"))->asBoolean()->getValue());
     REQUIRE(evalStr(*engine, "globalThis.o7") == "TypeError");
     REQUIRE(evalStr(*engine, "globalThis.o8") == "TypeError");
     REQUIRE(evalInt(*engine, "globalThis.after") == 2);
@@ -380,7 +385,7 @@ TEST_CASE_METHOD(BindSecFixture, "BIND-SEC-008: shared_ptr wrappers release exac
 
     EngineScope scope{engine.get()};
     engine->registerClass(kSecSharedMeta);
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("makeSharedObj"),
         Function::newFunction(binding::cpp_func([]() -> std::shared_ptr<SecShared> { return makeShared(); }))
     );
@@ -393,7 +398,7 @@ TEST_CASE_METHOD(BindSecFixture, "BIND-SEC-008: shared_ptr wrappers release exac
             globalThis.sameTag = (globalThis.w1.tag === globalThis.w2.tag);
         })();
     )"));
-    REQUIRE(engine->evalScript(String::newString("globalThis.sameTag")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.sameTag"))->asBoolean()->getValue());
     REQUIRE(g_sharedInstance.use_count() >= 3); // C++ owner + 2 wrappers
 
     // Drop both wrappers: the C++ owner keeps the object alive.
@@ -450,13 +455,26 @@ TEST_CASE_METHOD(BindSecFixture, "BIND-SEC-009: numeric conversion boundaries") 
     )"));
 
     auto expected = std::vector<std::string>{
-        "ok", "TypeError", "TypeError", "TypeError", "ok", "TypeError", "TypeError",
-        "TypeError", "TypeError",
+        "ok",
+        "TypeError",
+        "TypeError",
+        "TypeError",
+        "ok",
+        "TypeError",
+        "TypeError",
+        "TypeError",
+        "TypeError",
     };
-    REQUIRE(evalStr(*engine, "globalThis.out.join(',')") ==
-            std::accumulate(expected.begin(), expected.end(), std::string{},
-                            [](std::string const& a, std::string const& b) { return a.empty() ? b : a + "," + b; }));
-    REQUIRE_FALSE(engine->evalScript(String::newString("globalThis.valueOfRan")).asBoolean().getValue());
+    REQUIRE(
+        evalStr(*engine, "globalThis.out.join(',')")
+        == std::accumulate(
+            expected.begin(),
+            expected.end(),
+            std::string{},
+            [](std::string const& a, std::string const& b) { return a.empty() ? b : a + "," + b; }
+        )
+    );
+    REQUIRE_FALSE(engine->evalScript(String::newString("globalThis.valueOfRan"))->asBoolean()->getValue());
     REQUIRE(evalInt(*engine, "globalThis.after") == 2);
 }
 
@@ -490,7 +508,7 @@ TEST_CASE_METHOD(BindSecFixture, "BIND-SEC-011: reentrant callback drops the ins
     )"));
 
     // Bind gc() into the script world for the callback.
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("gc"),
         Function::newFunction(binding::cpp_func([this](Arguments const&) -> Local<Value> {
             engine->gc();

@@ -1097,9 +1097,9 @@ TEST_CASE("Engine: loadByteCodeContainer evaluates entry with imports", "[byteco
     REQUIRE_NOTHROW(engine->loadByteCodeContainer(dir.dir / "app.jsc"));
 
     // entry top-level code ran and read through the import chain
-    auto result = engine->globalThis().get(String::newString("container_result"));
-    REQUIRE(result.isString());
-    REQUIRE(result.asString().getValue() == "dep-41");
+    auto result = engine->globalThis()->get(String::newString("container_result"));
+    REQUIRE(result->isString());
+    REQUIRE(result->asString()->getValue() == "dep-41");
 }
 
 TEST_CASE("Engine: container entry sees import.meta.main and url", "[bytecode-container]") {
@@ -1112,12 +1112,12 @@ TEST_CASE("Engine: container entry sees import.meta.main and url", "[bytecode-co
 
     REQUIRE_NOTHROW(engine->loadByteCodeContainer(dir.dir / "app.jsc"));
 
-    auto main = engine->globalThis().get(String::newString("metaMain"));
-    REQUIRE(main.isBoolean());
-    REQUIRE(main.asBoolean().getValue() == true);
+    auto main = engine->globalThis()->get(String::newString("metaMain"));
+    REQUIRE(main->isBoolean());
+    REQUIRE(main->asBoolean()->getValue() == true);
 
     // url is a file:// URL of the container file, not of any source file
-    auto url = engine->globalThis().get(String::newString("metaUrl")).asString().getValue();
+    auto url = engine->globalThis()->get(String::newString("metaUrl"))->asString()->getValue();
     REQUIRE(url.starts_with("file://"));
     REQUIRE(url.find("app.jsc") != std::string::npos);
 }
@@ -1136,8 +1136,8 @@ TEST_CASE("Engine: loadByteCodeContainerNamespace exposes entry exports", "[byte
     EngineScope scope{engine.get()};
 
     auto ns = engine->loadByteCodeContainerNamespace(dir.dir / "app.jsc");
-    REQUIRE(ns.get(String::newString("DOUBLED")).asNumber().getInt32() == 42);
-    REQUIRE(ns.get(String::newString("default")).asString().getValue() == "entry-default");
+    REQUIRE(ns->get(String::newString("DOUBLED"))->asNumber()->getInt32() == 42);
+    REQUIRE(ns->get(String::newString("default"))->asString()->getValue() == "entry-default");
 }
 
 TEST_CASE("Engine: container modules import native modules", "[bytecode-container]") {
@@ -1156,7 +1156,7 @@ TEST_CASE("Engine: container modules import native modules", "[bytecode-containe
     engine->registerModule(ContainerNativeMeta);
 
     REQUIRE_NOTHROW(engine->loadByteCodeContainer(dir.dir / "app.jsc"));
-    REQUIRE(engine->globalThis().get(String::newString("native_sum")).asNumber().getInt32() == 42);
+    REQUIRE(engine->globalThis()->get(String::newString("native_sum"))->asNumber()->getInt32() == 42);
 }
 
 TEST_CASE("Engine: container dynamic import follows static edges only", "[bytecode-container]") {
@@ -1197,19 +1197,22 @@ TEST_CASE("Engine: container dynamic import follows static edges only", "[byteco
 
     // dynamic import of a statically declared specifier resolves through the
     // import table
-    auto ok = engine->globalThis().get(String::newString("dynamic_ok"));
-    REQUIRE(ok.isNumber());
-    REQUIRE(ok.asNumber().getInt32() == 5);
+    auto ok = engine->globalThis()->get(String::newString("dynamic_ok"));
+    REQUIRE(ok->isNumber());
+    REQUIRE(ok->asNumber()->getInt32() == 5);
 
     // dynamic import without a static edge is an explicit error: it must not
     // fall back to the file system, not even when the file exists on disk
-    auto missing = engine->globalThis().get(String::newString("dynamic_missing"));
-    REQUIRE(missing.isString());
-    REQUIRE_THAT(missing.asString().getValue(), Catch::Matchers::ContainsSubstring("not found in bytecode container"));
+    auto missing = engine->globalThis()->get(String::newString("dynamic_missing"));
+    REQUIRE(missing->isString());
+    REQUIRE_THAT(
+        missing->asString()->getValue(),
+        Catch::Matchers::ContainsSubstring("not found in bytecode container")
+    );
 
-    auto onDisk = engine->globalThis().get(String::newString("dynamic_ondisk"));
-    REQUIRE(onDisk.isString());
-    REQUIRE_THAT(onDisk.asString().getValue(), Catch::Matchers::ContainsSubstring("not found in bytecode container"));
+    auto onDisk = engine->globalThis()->get(String::newString("dynamic_ondisk"));
+    REQUIRE(onDisk->isString());
+    REQUIRE_THAT(onDisk->asString()->getValue(), Catch::Matchers::ContainsSubstring("not found in bytecode container"));
 }
 
 TEST_CASE("Engine: container load failures are reported with detail", "[bytecode-container]") {
@@ -1224,7 +1227,7 @@ TEST_CASE("Engine: container load failures are reported with detail", "[bytecode
     // would duplicate module names (documented undefined behavior), so this
     // case only asserts the single load result value
     auto result = engine->loadByteCodeContainer(dir.dir / "good.jsc");
-    REQUIRE(result.isObject()); // module evaluation returns a promise
+    REQUIRE(result->isObject()); // module evaluation returns a promise
 
     // corrupt checksum is rejected with the container error, not a quickjs
     // internal blob error
@@ -1300,7 +1303,7 @@ TEST_CASE("Engine: container load failures are reported with detail", "[bytecode
         auto        engine6 = makeEngine();
         EngineScope scope6{engine6.get()};
         REQUIRE_NOTHROW(engine6->loadByteCodeContainer(dir.dir / "script.jsc"));
-        REQUIRE(engine6->globalThis().get(String::newString("scriptRan")).asBoolean().getValue() == true);
+        REQUIRE(engine6->globalThis()->get(String::newString("scriptRan"))->asBoolean()->getValue() == true);
     }
     // truncated file
     {
@@ -1340,13 +1343,12 @@ TEST_CASE("Engine: a second container load is rejected", "[bytecode-container]")
     EngineScope scope{engine.get()};
 
     REQUIRE_NOTHROW(engine->loadByteCodeContainer(dir.dir / "first.jsc"));
-    REQUIRE(engine->globalThis().get(String::newString("first_entry")).asString().getValue() == "first-tag");
+    REQUIRE(engine->globalThis()->get(String::newString("first_entry"))->asString()->getValue() == "first-tag");
 
     // another container is rejected; the error names the loaded one
     REQUIRE_THROWS_WITH(
         engine->loadByteCodeContainer(dir.dir / "second.jsc"),
-        Catch::Matchers::ContainsSubstring("already loaded") &&
-            Catch::Matchers::ContainsSubstring("first.jsc")
+        Catch::Matchers::ContainsSubstring("already loaded") && Catch::Matchers::ContainsSubstring("first.jsc")
     );
     // reloading the same container is rejected the same way
     REQUIRE_THROWS_WITH(
@@ -1356,7 +1358,7 @@ TEST_CASE("Engine: a second container load is rejected", "[bytecode-container]")
     // the rejected loads left no trace: the first container still resolves
     // and the engine runs plain scripts
     REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.after_reject = 1;")));
-    REQUIRE(engine->globalThis().get(String::newString("after_reject")).asNumber().getInt32() == 1);
+    REQUIRE(engine->globalThis()->get(String::newString("after_reject"))->asNumber()->getInt32() == 1);
 }
 
 TEST_CASE(
@@ -1380,9 +1382,9 @@ TEST_CASE(
         Catch::Matchers::ContainsSubstring("top-level await")
     );
     // the pre-await side effect happened; the engine stays usable
-    REQUIRE(engine->globalThis().get(String::newString("tla_before_await")).asBoolean().getValue() == true);
+    REQUIRE(engine->globalThis()->get(String::newString("tla_before_await"))->asBoolean()->getValue() == true);
     REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.after_tla = 1;")));
-    REQUIRE(engine->globalThis().get(String::newString("after_tla")).asNumber().getInt32() == 1);
+    REQUIRE(engine->globalThis()->get(String::newString("after_tla"))->asNumber()->getInt32() == 1);
 
     // a second TLA container fails the same way on its own engine (each
     // failure releases its own evaluation promise). The first engine already
@@ -1400,9 +1402,9 @@ TEST_CASE(
         engine2->loadByteCodeContainerNamespace(dir2.dir / "app2.jsc"),
         Catch::Matchers::ContainsSubstring("top-level await")
     );
-    REQUIRE(engine2->globalThis().get(String::newString("tla2_before")).asBoolean().getValue() == true);
+    REQUIRE(engine2->globalThis()->get(String::newString("tla2_before"))->asBoolean()->getValue() == true);
     REQUIRE_NOTHROW(engine2->evalScript(String::newString("globalThis.after_tla2 = 2;")));
-    REQUIRE(engine2->globalThis().get(String::newString("after_tla2")).asNumber().getInt32() == 2);
+    REQUIRE(engine2->globalThis()->get(String::newString("after_tla2"))->asNumber()->getInt32() == 2);
 }
 
 // ============================================================================
@@ -1529,9 +1531,9 @@ TEST_CASE("scriptc CLI: produced container loads directly in jspp", "[scriptc][c
         auto        engine = makeEngine();
         EngineScope scope{engine.get()};
         REQUIRE_NOTHROW(engine->loadByteCodeContainer(dir.dir / "app.jsc"));
-        auto result = engine->globalThis().get(String::newString("container_result"));
-        REQUIRE(result.isString());
-        REQUIRE(result.asString().getValue() == "dep-41");
+        auto result = engine->globalThis()->get(String::newString("container_result"));
+        REQUIRE(result->isString());
+        REQUIRE(result->asString()->getValue() == "dep-41");
     }
 
     // portable deployment: copy the container elsewhere, delete every source
@@ -1553,9 +1555,9 @@ TEST_CASE("scriptc CLI: produced container loads directly in jspp", "[scriptc][c
         EngineScope scope2{engine2.get()};
         try {
             REQUIRE_NOTHROW(engine2->loadByteCodeContainer(deployedDir / "app.jsc"));
-            auto result = engine2->globalThis().get(String::newString("container_result"));
-            REQUIRE(result.isString());
-            REQUIRE(result.asString().getValue() == "dep-41");
+            auto result = engine2->globalThis()->get(String::newString("container_result"));
+            REQUIRE(result->isString());
+            REQUIRE(result->asString()->getValue() == "dep-41");
         } catch (...) {
             std::filesystem::current_path(oldCwd);
             throw;
@@ -1617,7 +1619,7 @@ TEST_CASE("Engine: failed container load leaves a defined, consistent state", "[
 
     // no pending exception is left on the engine: plain scripts run normally
     REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.after_fail = 42;")));
-    REQUIRE(engine->globalThis().get(String::newString("after_fail")).asNumber().getInt32() == 42);
+    REQUIRE(engine->globalThis()->get(String::newString("after_fail"))->asNumber()->getInt32() == 42);
 
     // the dependency deserialized before the failure stays registered in
     // quickjs (no public unregister API), and the engine keeps its container
@@ -1634,9 +1636,9 @@ TEST_CASE("Engine: failed container load leaves a defined, consistent state", "[
     EngineScope scope2{engine2.get()};
     {
         auto ns = engine2->loadByteCodeContainerNamespace(dir2.dir / "second.jsc");
-        auto m  = ns.get(String::newString("M"));
-        REQUIRE(m.isString());
-        REQUIRE(m.asString().getValue() == "second-load");
+        auto m  = ns->get(String::newString("M"));
+        REQUIRE(m->isString());
+        REQUIRE(m->asString()->getValue() == "second-load");
     }
     // on an engine whose failed load already registered dep.js, the second
     // container cannot be loaded at all (single-container rule)
@@ -1650,7 +1652,7 @@ TEST_CASE("Engine: failed container load leaves a defined, consistent state", "[
         );
         // the engine still runs plain scripts after both rejections
         REQUIRE_NOTHROW(engine3->evalScript(String::newString("globalThis.failed_twice = 7;")));
-        REQUIRE(engine3->globalThis().get(String::newString("failed_twice")).asNumber().getInt32() == 7);
+        REQUIRE(engine3->globalThis()->get(String::newString("failed_twice"))->asNumber()->getInt32() == 7);
     }
 }
 
@@ -1671,7 +1673,7 @@ TEST_CASE("Engine: mid-deserialization failure keeps the engine usable", "[bytec
         );
         // no pending exception residue: plain scripts keep working
         REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.mid_ok = 1;")));
-        REQUIRE(engine->globalThis().get(String::newString("mid_ok")).asNumber().getInt32() == 1);
+        REQUIRE(engine->globalThis()->get(String::newString("mid_ok"))->asNumber()->getInt32() == 1);
     }
     // first read fails immediately (no value taken yet)
     {
@@ -1693,7 +1695,7 @@ TEST_CASE("Engine: mid-deserialization failure keeps the engine usable", "[bytec
             Catch::Matchers::ContainsSubstring("dep2.js")
         );
         REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.leaf_fail_ok = 3;")));
-        REQUIRE(engine->globalThis().get(String::newString("leaf_fail_ok")).asNumber().getInt32() == 3);
+        REQUIRE(engine->globalThis()->get(String::newString("leaf_fail_ok"))->asNumber()->getInt32() == 3);
     }
     // several dependencies read fine and the entry blob fails: the values taken
     // before the failure must be released by the guard
@@ -1716,7 +1718,7 @@ TEST_CASE("Engine: mid-deserialization failure keeps the engine usable", "[bytec
             Catch::Matchers::ContainsSubstring("main.js")
         );
         REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.entry_fail_ok = 2;")));
-        REQUIRE(engine->globalThis().get(String::newString("entry_fail_ok")).asNumber().getInt32() == 2);
+        REQUIRE(engine->globalThis()->get(String::newString("entry_fail_ok"))->asNumber()->getInt32() == 2);
     }
 }
 
@@ -1737,7 +1739,7 @@ TEST_CASE("Engine: entry link failure and evaluation exception propagate cleanly
             Catch::Matchers::ContainsSubstring("MISSING")
         );
         REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.link_fail_ok = 1;")));
-        REQUIRE(engine->globalThis().get(String::newString("link_fail_ok")).asNumber().getInt32() == 1);
+        REQUIRE(engine->globalThis()->get(String::newString("link_fail_ok"))->asNumber()->getInt32() == 1);
     }
     // evaluation exception: the entry's top-level code throws at run time.
     // JS_EvalFunction has consumed the entry value; the rejected-promise path
@@ -1758,9 +1760,9 @@ TEST_CASE("Engine: entry link failure and evaluation exception propagate cleanly
             Catch::Matchers::ContainsSubstring("entry blew up")
         );
         // the side effect before the throw is real; the engine stays usable
-        REQUIRE(engine->globalThis().get(String::newString("before_throw")).asBoolean().getValue() == true);
+        REQUIRE(engine->globalThis()->get(String::newString("before_throw"))->asBoolean()->getValue() == true);
         REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.eval_throw_ok = 2;")));
-        REQUIRE(engine->globalThis().get(String::newString("eval_throw_ok")).asNumber().getInt32() == 2);
+        REQUIRE(engine->globalThis()->get(String::newString("eval_throw_ok"))->asNumber()->getInt32() == 2);
     }
 }
 
@@ -1785,8 +1787,8 @@ TEST_CASE("Engine: shared dependency evaluates exactly once", "[bytecode-contain
     REQUIRE_NOTHROW(engine->loadByteCodeContainer(dir.dir / "app.jsc"));
 
     // the base module's top-level code ran exactly once despite two importers
-    REQUIRE(engine->globalThis().get(String::newString("base_evals")).asNumber().getInt32() == 1);
-    REQUIRE(engine->globalThis().get(String::newString("diamond_result")).asNumber().getInt32() == 1);
+    REQUIRE(engine->globalThis()->get(String::newString("base_evals"))->asNumber()->getInt32() == 1);
+    REQUIRE(engine->globalThis()->get(String::newString("diamond_result"))->asNumber()->getInt32() == 1);
 }
 
 TEST_CASE("Engine: dependency modules resolve dynamic imports and expose no import.meta", "[bytecode-container]") {
@@ -1812,7 +1814,7 @@ TEST_CASE("Engine: dependency modules resolve dynamic imports and expose no impo
         );
         engine->getJobQueue()->shutdown(true);
         engine->getJobQueue()->loopAndWait();
-        REQUIRE(engine->globalThis().get(String::newString("src_dep_dynamic")).asNumber().getInt32() == 9);
+        REQUIRE(engine->globalThis()->get(String::newString("src_dep_dynamic"))->asNumber()->getInt32() == 9);
     }
 
     ScopedTempDir dir("jspp_container_dep_meta");
@@ -1840,17 +1842,17 @@ TEST_CASE("Engine: dependency modules resolve dynamic imports and expose no impo
     engine->getJobQueue()->loopAndWait();
 
     // dynamic import inside a non-entry module resolves through the tables
-    auto depDynamic = engine->globalThis().get(String::newString("dep_dynamic"));
-    INFO("dep_dynamic = " + (depDynamic.isString() ? depDynamic.asString().getValue() : std::string("(not set)")));
-    REQUIRE(depDynamic.isNumber());
-    REQUIRE(depDynamic.asNumber().getInt32() == 9);
+    auto depDynamic = engine->globalThis()->get(String::newString("dep_dynamic"));
+    INFO("dep_dynamic = " + (depDynamic->isString() ? depDynamic->asString()->getValue() : std::string("(not set)")));
+    REQUIRE(depDynamic->isNumber());
+    REQUIRE(depDynamic->asNumber()->getInt32() == 9);
 
     // v1 semantics: dependency modules have no import.meta.url / .main; only
     // the entry does
-    auto url = engine->globalThis().get(String::newString("dep_meta_url"));
-    REQUIRE(url.isUndefined());
-    auto mainFlag = engine->globalThis().get(String::newString("dep_meta_main"));
-    REQUIRE(mainFlag.isUndefined());
+    auto url = engine->globalThis()->get(String::newString("dep_meta_url"));
+    REQUIRE(url->isUndefined());
+    auto mainFlag = engine->globalThis()->get(String::newString("dep_meta_main"));
+    REQUIRE(mainFlag->isUndefined());
 }
 
 TEST_CASE("Engine: same-name containers stay isolated across engines", "[bytecode-container]") {
@@ -1871,13 +1873,13 @@ TEST_CASE("Engine: same-name containers stay isolated across engines", "[bytecod
     {
         EngineScope scope{engineA.get()};
         REQUIRE_NOTHROW(engineA->loadByteCodeContainer(dir.dir / "a.jsc"));
-        REQUIRE(engineA->globalThis().get(String::newString("tag_result")).asString().getValue() == "engine-a");
+        REQUIRE(engineA->globalThis()->get(String::newString("tag_result"))->asString()->getValue() == "engine-a");
     }
     auto engineB = makeEngine();
     {
         EngineScope scope{engineB.get()};
         REQUIRE_NOTHROW(engineB->loadByteCodeContainer(dir.dir / "b.jsc"));
-        REQUIRE(engineB->globalThis().get(String::newString("tag_result")).asString().getValue() == "engine-b");
+        REQUIRE(engineB->globalThis()->get(String::newString("tag_result"))->asString()->getValue() == "engine-b");
     }
 }
 
@@ -1903,7 +1905,7 @@ TEST_CASE("Engine: corrupt inner blob reports module and stage, engine stays usa
     );
     // the engine's exception state was consumed: plain scripts keep working
     REQUIRE_NOTHROW(engine->evalScript(String::newString("globalThis.recovered = true;")));
-    REQUIRE(engine->globalThis().get(String::newString("recovered")).asBoolean().getValue() == true);
+    REQUIRE(engine->globalThis()->get(String::newString("recovered"))->asBoolean()->getValue() == true);
 }
 
 #endif // JSPP_BACKEND_QUICKJS

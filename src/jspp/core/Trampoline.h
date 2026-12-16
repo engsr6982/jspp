@@ -164,10 +164,10 @@ struct OverrideReturner<void> {
             if (auto* __jspp_engine = this->getEngine()) {                                                             \
                 ::jspp::EngineScope __lock{__jspp_engine};                                                             \
                 auto                _maybe_override_ = this->getOverride(::jspp::String::newString(SCRIPTMETHOD));     \
-                if (_maybe_override_.isFunction()) {                                                                   \
-                    auto _override_fn_ = _maybe_override_.asFunction();                                                \
+                if (_maybe_override_->isFunction()) {                                                                  \
+                    auto _override_fn_ = _maybe_override_->asFunction();                                               \
                     auto value =                                                                                       \
-                        ::jspp::binding::call(_override_fn_, this->getThis().asObject() __VA_OPT__(, ) __VA_ARGS__);   \
+                        ::jspp::binding::call(_override_fn_, this->getThis()->asObject() __VA_OPT__(, ) __VA_ARGS__);  \
                     return ::jspp::binding::OverrideReturner<RETURN_TYPE>::convert(value);                             \
                 }                                                                                                      \
             }                                                                                                          \

@@ -112,7 +112,7 @@ void QjsEngine::initContext() {
         nativeFunctionTag_ = JS_ValueToAtom(context_, QjsHelper::peekValue(nativeTag));
 
         auto toStringTag = asEngine()->evalScript(String::newString("(Symbol.toStringTag)"));
-        if (toStringTag.isSymbol()) {
+        if (toStringTag->isSymbol()) {
             toStringTagSymbolAtom_ = JS_ValueToAtom(context_, QjsHelper::peekValue(toStringTag));
         }
 
@@ -1027,8 +1027,8 @@ PauseGcGuard::~PauseGcGuard() { engine_->pauseGcCount_--; }
 
 // impl Engine
 Local<Value> Engine::evalScript(Local<String> const& code, Local<String> const& source) {
-    auto stdCode   = code.getValue();
-    auto stdSource = source.getValue();
+    auto stdCode   = code->getValue();
+    auto stdSource = source->getValue();
     auto result =
         JS_Eval(context_, stdCode.data(), stdCode.size(), stdSource.data(), JS_EVAL_FLAG_STRICT | JS_EVAL_TYPE_GLOBAL);
     qjs_backend::QjsHelper::rethrowException(result);
@@ -1039,8 +1039,8 @@ Local<Value> Engine::evalModule(Local<String> const& code, Local<String> const& 
     if (hasFlag(flags_, qjs_backend::QjsInitializeFlags::NoModuleLoader)) {
         throw std::logic_error("evalModule/registerModule is not supported in AddonMode or NoModuleLoader");
     }
-    auto stdCode   = code.getValue();
-    auto stdSource = source.getValue();
+    auto stdCode   = code->getValue();
+    auto stdSource = source->getValue();
     auto result =
         JS_Eval(context_, stdCode.data(), stdCode.size(), stdSource.data(), JS_EVAL_FLAG_STRICT | JS_EVAL_TYPE_MODULE);
     qjs_backend::QjsHelper::rethrowException(result);
@@ -1061,8 +1061,8 @@ Local<Object> Engine::evalModuleNamespace(Local<String> const& code, Local<Strin
     if (hasFlag(flags_, qjs_backend::QjsInitializeFlags::NoModuleLoader)) {
         throw std::logic_error("evalModuleNamespace is not supported in AddonMode or NoModuleLoader");
     }
-    auto stdCode   = code.getValue();
-    auto stdSource = source.getValue();
+    auto stdCode   = code->getValue();
+    auto stdSource = source->getValue();
 
     // Compile only: returns a JS_TAG_MODULE value instead of evaluating it, so that
     // the module definition stays reachable after evaluation.
@@ -1270,10 +1270,10 @@ Local<Object> Engine::performRegisterEnum(EnumMeta const& meta) {
 
     auto object = Object::newObject();
     for (auto const& element : meta.entries_) {
-        object.set(String::newString(element.name_), resolveEnumValue(meta, element));
+        object->set(String::newString(element.name_), resolveEnumValue(meta, element));
     }
 
-    (void)object.defineOwnProperty(
+    (void)object->defineOwnProperty(
         String::newString(kEnumNameKey),
         String::newString(meta.name_),
         PropertyAttribute::DontEnum | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly
@@ -1509,7 +1509,7 @@ Local<Function> QjsEngine::newConstructor(ClassMeta const& meta) {
             auto payload = new InstancePayload{std::move(instance), meta, engine, constructFromJs};
             JS_SetOpaque(QjsHelper::peekValue(proto), payload);
 
-            engine->initClassTrampoline(payload, proto.asObject());
+            engine->initClassTrampoline(payload, proto->asObject());
 
             return proto;
         },
@@ -1533,7 +1533,7 @@ void QjsEngine::buildStaticMembers(Local<Object>& obj, ClassMeta const& meta) {
             const_cast<StaticMemberMeta::Function*>(&fnMeta),
             nullptr
         );
-        bool ok = obj.defineOwnProperty(String::newString(fnMeta.name_), fn, PropertyAttribute::DontDelete);
+        bool ok = obj->defineOwnProperty(String::newString(fnMeta.name_), fn, PropertyAttribute::DontDelete);
         assert(ok);
         (void)ok; // unused
     }
@@ -1623,7 +1623,7 @@ Local<Object> QjsEngine::newClassPrototype(ClassMeta const& meta) {
         );
         // set nativeFunctionTag_ for trampoline function
         JS_SetProperty(context_, QjsHelper::peekValue(fn), nativeFunctionTag_, JS_NewBool(context_, true));
-        bool ok = prototype.defineOwnProperty(String::newString(fnMeta.name_), fn, PropertyAttribute::DontDelete);
+        bool ok = prototype->defineOwnProperty(String::newString(fnMeta.name_), fn, PropertyAttribute::DontDelete);
         assert(ok);
         (void)ok; // Suppress unused variable warning
     }

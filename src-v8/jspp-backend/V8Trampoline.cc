@@ -14,14 +14,14 @@ Local<Value> enable_trampoline::getOverride(Local<String> const& methodName) con
     }
     auto This = object_->handle().get();
 
-    auto overrideFunc = This.get(methodName);
-    if (overrideFunc.isFunction()) {
-        auto func = overrideFunc.asFunction();
+    auto overrideFunc = This->get(methodName);
+    if (overrideFunc->isFunction()) {
+        auto func = overrideFunc->asFunction();
 
         auto ctx = engine->context();
         auto tag = engine->nativeFunctionTag_.Get(engine->isolate_);
 
-        auto v8Func = ValueHelper::unwrap(func);
+        auto v8Func = ValueHelper::unwrap(func).As<v8::Function>();
         if (v8Func->HasPrivate(ctx, tag).FromMaybe(false)) {
             return {}; // the method carries nativeFunctionTag_: a native method, not overridden by the script
         }

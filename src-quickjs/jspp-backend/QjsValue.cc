@@ -27,39 +27,39 @@ JSPP_WARNING_GUARD_END
 namespace jspp {
 
 
-Local<Null> Null::newNull() { return Local<Null>{JS_NULL}; }
+Local<Null> Null::newNull() { return ValueHelper::wrap<Null>(JS_NULL); }
 
 
-Local<Undefined> Undefined::newUndefined() { return Local<Undefined>{JS_UNDEFINED}; }
+Local<Undefined> Undefined::newUndefined() { return ValueHelper::wrap<Undefined>(JS_UNDEFINED); }
 
 
 Local<Boolean> Boolean::newBoolean(bool b) {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return Local<Boolean>{JS_NewBool(ctx, b)};
+    return ValueHelper::wrap<Boolean>(JS_NewBool(ctx, b));
 }
 
 
 Local<Number> Number::newNumber(double d) {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return Local<Number>{JS_NewFloat64(ctx, d)};
+    return ValueHelper::wrap<Number>(JS_NewFloat64(ctx, d));
 }
 Local<Number> Number::newNumber(int32_t i32) {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return Local<Number>{JS_NewInt32(ctx, i32)};
+    return ValueHelper::wrap<Number>(JS_NewInt32(ctx, i32));
 }
 Local<Number> Number::newNumber(float f) { return newNumber(static_cast<double>(f)); }
 Local<Number> Number::newNumber(uint32_t u32) {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return Local<Number>{JS_NewUint32(ctx, u32)};
+    return ValueHelper::wrap<Number>(JS_NewUint32(ctx, u32));
 }
 
 Local<BigInt> BigInt::newBigInt(int64_t i) {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return Local<BigInt>{JS_NewBigInt64(ctx, i)};
+    return ValueHelper::wrap<BigInt>(JS_NewBigInt64(ctx, i));
 }
 Local<BigInt> BigInt::newBigIntUnsigned(uint64_t i) {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    return Local<BigInt>{JS_NewBigUint64(ctx, i)};
+    return ValueHelper::wrap<BigInt>(JS_NewBigUint64(ctx, i));
 }
 
 
@@ -71,7 +71,7 @@ Local<String> String::newString(std::string_view sv) {
     auto str = JS_NewStringLen(ctx, sv.data(), sv.size());
     qjs_backend::QjsHelper::rethrowException(str);
 
-    return Local<String>{str};
+    return ValueHelper::wrap<String>(str);
 }
 
 Local<Symbol> Symbol::newSymbol() {
@@ -81,7 +81,7 @@ Local<Symbol> Symbol::newSymbol() {
     // v0.15.0+ fast path (PR #1447) — safe to pass NULL
     auto sym = JS_NewSymbol(ctx, nullptr, false);
     qjs_backend::QjsHelper::rethrowException(sym);
-    return Local<Symbol>{sym};
+    return ValueHelper::wrap<Symbol>(sym);
 #else
     // fallback
     // TODO: PR #1447 has been merged into the QuickJs-NG mainline.
@@ -96,7 +96,7 @@ Local<Symbol> Symbol::newSymbol() {
     JS_FreeValue(ctx, symCtor);
     qjs_backend::QjsHelper::rethrowException(sym);
     EngineScope::currentEngineChecked().pumpPendingJobs();
-    return Local<Symbol>{sym};
+    return ValueHelper::wrap<Symbol>(sym);
 #endif
 }
 Local<Symbol> Symbol::newSymbol(std::string_view description) {
@@ -104,7 +104,7 @@ Local<Symbol> Symbol::newSymbol(std::string_view description) {
     // is_global = true => Symbol.for()
     auto sym = JS_NewSymbol(ctx, description.data(), false);
     qjs_backend::QjsHelper::rethrowException(sym);
-    return Local<Symbol>{sym};
+    return ValueHelper::wrap<Symbol>(sym);
 }
 Local<Symbol> Symbol::newSymbol(const char* description) { return newSymbol(std::string_view{description}); }
 Local<Symbol> Symbol::newSymbol(std::string const& description) { return newSymbol(std::string_view{description}); }
@@ -115,10 +115,10 @@ Local<Symbol> Symbol::forKey(Local<String> const& str) {
     //  we can only fall back to the upper-level interface here.
     // This results in meaningless conversion overhead.
     // TODO: To be optimized.
-    auto stdStr = str.getValue();
+    auto stdStr = str->getValue();
     auto sym    = JS_NewSymbol(ctx, stdStr.data(), true);
     qjs_backend::QjsHelper::rethrowException(sym);
-    return Local<Symbol>{sym};
+    return ValueHelper::wrap<Symbol>(sym);
 }
 
 
@@ -170,7 +170,7 @@ Local<Function> Function::newFunction(FunctionCallback&& cb) {
     );
     for (auto& arg : args) JS_FreeValue(engine.context_, arg);
     qjs_backend::QjsHelper::rethrowException(func);
-    return Local<Function>{func};
+    return ValueHelper::wrap<Function>(func);
 }
 
 
@@ -178,7 +178,7 @@ Local<Object> Object::newObject() {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
     auto obj = JS_NewObject(ctx);
     qjs_backend::QjsHelper::rethrowException(obj);
-    return Local<Object>{obj};
+    return ValueHelper::wrap<Object>(obj);
 }
 
 
@@ -193,7 +193,7 @@ Local<Array> Array::newArray(size_t length) {
             qjs_backend::QjsHelper::rethrowException(code);
         }
     }
-    return Local<Array>{array};
+    return ValueHelper::wrap<Array>(array);
 }
 
 
@@ -201,7 +201,7 @@ PromiseResolver PromiseResolver::newResolver() {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
 
     JSValue funcs[2]{};
-    auto   promise = JS_NewPromiseCapability(ctx, funcs);
+    auto    promise = JS_NewPromiseCapability(ctx, funcs);
     qjs_backend::QjsHelper::rethrowException(promise);
 
     PromiseResolver resolver;
@@ -241,68 +241,73 @@ void PromiseResolver::resolve(Local<Value> const& value) const {
     }
     // Calling the capability function gives exact ECMA semantics for free:
     // alreadyResolved idempotence, thenable adoption and rejection tracking.
-    (void)impl_.resolve_.get().call(Local<Value>{}, {value});
+    (void)impl_.resolve_.get()->call(Local<Value>{}, {value});
 }
 
 void PromiseResolver::reject(Local<Value> const& reason) const {
     if (isEmpty()) {
         throw Exception{"PromiseResolver::reject(): resolver is empty"};
     }
-    (void)impl_.reject_.get().call(Local<Value>{}, {reason});
+    (void)impl_.reject_.get()->call(Local<Value>{}, {reason});
 }
 
 Local<Proxy> Proxy::newProxy(Local<Object> const& target, Local<Object> const& handler) {
-    auto ctx   = qjs_backend::QjsHelper::currentContextChecked();
-    auto proxy = JS_NewProxy(ctx, qjs_backend::QjsHelper::peekValue(target), qjs_backend::QjsHelper::peekValue(handler));
+    auto ctx = qjs_backend::QjsHelper::currentContextChecked();
+    auto proxy =
+        JS_NewProxy(ctx, qjs_backend::QjsHelper::peekValue(target), qjs_backend::QjsHelper::peekValue(handler));
     qjs_backend::QjsHelper::rethrowException(proxy);
     return ValueHelper::wrap<Proxy>(proxy); // owned reference
 }
 
-Local<Value> Local<Proxy>::target() const {
+Local<Value> Proxy::target() const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    auto ret = JS_GetProxyTarget(ctx, val); // returns a new reference
+    auto ret = JS_GetProxyTarget(ctx, impl_); // returns a new reference
     if (JS_IsException(ret)) {
         // A revoked proxy throws here; report null per the API contract.
         JS_FreeValue(ctx, JS_GetException(ctx));
-        return Local<Value>{JS_NULL};
+        return ValueHelper::wrap<Value>(JS_NULL);
     }
-    return Local<Value>{ret};
+    return ValueHelper::wrap<Value>(ret);
 }
 
-Local<Value> Local<Proxy>::handler() const {
+Local<Value> Proxy::handler() const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    auto ret = JS_GetProxyHandler(ctx, val); // returns a new reference
+    auto ret = JS_GetProxyHandler(ctx, impl_); // returns a new reference
     if (JS_IsException(ret)) {
         JS_FreeValue(ctx, JS_GetException(ctx));
-        return Local<Value>{JS_NULL};
+        return ValueHelper::wrap<Value>(JS_NULL);
     }
-    return Local<Value>{ret};
+    return ValueHelper::wrap<Value>(ret);
 }
 
-PromiseState Local<Promise>::state() const {
+PromiseState Promise::state() const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    switch (JS_PromiseState(ctx, val)) {
-        case JS_PROMISE_PENDING: return PromiseState::kPending;
-        case JS_PROMISE_FULFILLED: return PromiseState::kFulfilled;
-        case JS_PROMISE_REJECTED: return PromiseState::kRejected;
-        default: [[unlikely]] throw Exception{"Local<Promise>::state(): value is not a promise"};
+    switch (JS_PromiseState(ctx, impl_)) {
+    case JS_PROMISE_PENDING:
+        return PromiseState::kPending;
+    case JS_PROMISE_FULFILLED:
+        return PromiseState::kFulfilled;
+    case JS_PROMISE_REJECTED:
+        return PromiseState::kRejected;
+    default:
+        [[unlikely]] throw Exception{"Promise::state(): value is not a promise"};
     }
 }
 
-Local<Value> Local<Promise>::result() const {
+Local<Value> Promise::result() const {
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    if (JS_PromiseState(ctx, val) == JS_PROMISE_PENDING) {
-        throw Exception{"Local<Promise>::result(): promise is pending"};
+    if (JS_PromiseState(ctx, impl_) == JS_PROMISE_PENDING) {
+        throw Exception{"Promise::result(): promise is pending"};
     }
-    return Local<Value>{JS_PromiseResult(ctx, val)}; // returns a new reference
+    return ValueHelper::wrap<Value>(JS_PromiseResult(ctx, impl_)); // returns a new reference
 }
 
-Local<Promise> Local<Promise>::then(Local<Function> const& onFulfilled, Local<Function> const& onRejected) const {
+Local<Promise> Promise::then(Local<Function> const& onFulfilled, Local<Function> const& onRejected) const {
 #if QJS_VERSION_MAJOR > 0 || (QJS_VERSION_MAJOR == 0 && QJS_VERSION_MINOR >= 16)
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
     auto ret = JS_PromiseThen(
         ctx,
-        val,
+        impl_,
         qjs_backend::QjsHelper::peekValue(onFulfilled),
         qjs_backend::QjsHelper::peekValue(onRejected)
     );
@@ -319,16 +324,16 @@ Local<Promise> Local<Promise>::then(Local<Function> const& onFulfilled, Local<Fu
     //
     // TODO: Remove this fallback once the minimum supported QuickJS-NG
     // version is raised to >= 0.16.0.
-    auto thenFn = asValue().asObject().get(String::newString("then")).asFunction();
-    auto result = thenFn.call(asValue(), {onFulfilled.asValue(), onRejected.asValue()});
-    return result.as<Promise>();
+    auto thenFn = asObject().get(String::newString("then"))->asFunction();
+    auto result = thenFn->call(asValue(), {onFulfilled->asValue(), onRejected->asValue()});
+    return result->as<Promise>();
 #endif
 }
 
-Local<Promise> Local<Promise>::then(Local<Function> const& onFulfilled) const {
+Local<Promise> Promise::then(Local<Function> const& onFulfilled) const {
 #if QJS_VERSION_MAJOR > 0 || (QJS_VERSION_MAJOR == 0 && QJS_VERSION_MINOR >= 16)
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    auto ret = JS_PromiseThen(ctx, val, qjs_backend::QjsHelper::peekValue(onFulfilled), JS_UNDEFINED);
+    auto ret = JS_PromiseThen(ctx, impl_, qjs_backend::QjsHelper::peekValue(onFulfilled), JS_UNDEFINED);
     qjs_backend::QjsHelper::rethrowException(ret);
     EngineScope::currentEngineChecked().pumpPendingJobs();
     return ValueHelper::wrap<Promise>(ret);
@@ -337,16 +342,16 @@ Local<Promise> Local<Promise>::then(Local<Function> const& onFulfilled) const {
     // on then(onFulfilled, onRejected) above.
     // TODO: Remove this fallback once the minimum supported QuickJS-NG
     // version is raised to >= 0.16.0.
-    auto thenFn = asValue().asObject().get(String::newString("then")).asFunction();
-    auto result = thenFn.call(asValue(), {onFulfilled.asValue(), Undefined::newUndefined()});
-    return result.as<Promise>();
+    auto thenFn = asObject().get(String::newString("then"))->asFunction();
+    auto result = thenFn->call(asValue(), {onFulfilled->asValue(), Undefined::newUndefined()});
+    return result->as<Promise>();
 #endif
 }
 
-Local<Promise> Local<Promise>::catchError(Local<Function> const& onRejected) const {
+Local<Promise> Promise::catchError(Local<Function> const& onRejected) const {
 #if QJS_VERSION_MAJOR > 0 || (QJS_VERSION_MAJOR == 0 && QJS_VERSION_MINOR >= 16)
     auto ctx = qjs_backend::QjsHelper::currentContextChecked();
-    auto ret = JS_PromiseThen(ctx, val, JS_UNDEFINED, qjs_backend::QjsHelper::peekValue(onRejected));
+    auto ret = JS_PromiseThen(ctx, impl_, JS_UNDEFINED, qjs_backend::QjsHelper::peekValue(onRejected));
     qjs_backend::QjsHelper::rethrowException(ret);
     EngineScope::currentEngineChecked().pumpPendingJobs();
     return ValueHelper::wrap<Promise>(ret);
@@ -355,9 +360,9 @@ Local<Promise> Local<Promise>::catchError(Local<Function> const& onRejected) con
     // on then(onFulfilled, onRejected) above.
     // TODO: Remove this fallback once the minimum supported QuickJS-NG
     // version is raised to >= 0.16.0.
-    auto catchFn = asValue().asObject().get(String::newString("catch")).asFunction();
-    auto result  = catchFn.call(asValue(), {onRejected.asValue()});
-    return result.as<Promise>();
+    auto catchFn = asObject().get(String::newString("catch"))->asFunction();
+    auto result  = catchFn->call(asValue(), {onRejected->asValue()});
+    return result->as<Promise>();
 #endif
 }
 
@@ -372,7 +377,7 @@ Local<Object> Arguments::thiz() const {
     if (!hasThiz()) {
         throw Exception{"Arguments::thiz(): no thiz"};
     }
-    return Local<Object>{qjs_backend::QjsHelper::dupValue(impl_.thiz_, impl_.engine_->context_)};
+    return ValueHelper::wrap<Object>(qjs_backend::QjsHelper::dupValue(impl_.thiz_, impl_.engine_->context_));
 }
 
 size_t Arguments::length() const { return static_cast<size_t>(impl_.argc_); }
@@ -381,7 +386,7 @@ Local<Value> Arguments::operator[](size_t index) const {
     if (index >= length()) {
         return {}; // undefined
     }
-    return Local<Value>{qjs_backend::QjsHelper::dupValue(impl_.argv_[index], impl_.engine_->context_)};
+    return ValueHelper::wrap<Value>(qjs_backend::QjsHelper::dupValue(impl_.argv_[index], impl_.engine_->context_));
 }
 
 

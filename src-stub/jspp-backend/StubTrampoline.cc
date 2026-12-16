@@ -15,9 +15,9 @@ Local<Value> enable_trampoline::getOverride(Local<String> const& methodName) con
     }
     auto This = object_->handle().get();
 
-    auto overrideFunc = This.get(methodName);
-    if (overrideFunc.isFunction()) {
-        auto func = overrideFunc.asFunction();
+    auto overrideFunc = This->get(methodName);
+    if (overrideFunc->isFunction()) {
+        auto func = overrideFunc->asFunction();
 
         // TODO: please implement this
 

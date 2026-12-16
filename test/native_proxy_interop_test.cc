@@ -1,8 +1,8 @@
 #include "catch2/catch_test_macros.hpp"
 #include "child_process_test_util.h"
 #include "jspp/Jspp.h"
-#include "jspp/binding/MetaBuilder.h"
 #include "jspp/binding/BindingUtils.h"
+#include "jspp/binding/MetaBuilder.h"
 #include "jspp/binding/TypeConverter.h"
 #include "jspp/core/Engine.h"
 #include "jspp/core/EngineScope.h"
@@ -85,14 +85,17 @@ auto const kRxBaseMeta = jspp::binding::defClass<RxBase>("RxBase")
                              .func("echo", &RxBase::echo)
                              .build();
 
-auto const kRxDerivedMeta =
-    jspp::binding::defClass<RxDerived>("RxDerived").ctor<>().inherit<RxBase>(kRxBaseMeta).method("sub", &RxDerived::sub).build();
+auto const kRxDerivedMeta = jspp::binding::defClass<RxDerived>("RxDerived")
+                                .ctor<>()
+                                .inherit<RxBase>(kRxBaseMeta)
+                                .method("sub", &RxDerived::sub)
+                                .build();
 
 auto const kRxOtherMeta = jspp::binding::defClass<RxOther>("RxOther").ctor<>().method("other", &RxOther::other).build();
 
 auto const kRxThrowMeta = jspp::binding::defClass<RxThrow>("RxThrow").ctor<>().build();
 
-auto const kRxUtilMeta  = jspp::binding::defClass<void>("RxUtil").func("takesRxBase", &takesRxBase).build();
+auto const kRxUtilMeta = jspp::binding::defClass<void>("RxUtil").func("takesRxBase", &takesRxBase).build();
 
 void registerAll(jspp::Engine& engine) {
     engine.registerClass(kRxBaseMeta);
@@ -103,11 +106,11 @@ void registerAll(jspp::Engine& engine) {
 }
 
 int evalInt(jspp::Engine& engine, std::string const& expr) {
-    return engine.evalScript(jspp::String::newString(expr)).asNumber().getInt32();
+    return engine.evalScript(jspp::String::newString(expr))->asNumber()->getInt32();
 }
 
 std::string evalStr(jspp::Engine& engine, std::string const& expr) {
-    return engine.evalScript(jspp::String::newString(expr)).asString().getValue();
+    return engine.evalScript(jspp::String::newString(expr))->asString()->getValue();
 }
 
 
@@ -174,14 +177,14 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: normal instance paths and
     REQUIRE(evalInt(*engine, "globalThis.r6") == 7);
     REQUIRE(evalInt(*engine, "globalThis.r7") == 9);
     REQUIRE(evalInt(*engine, "globalThis.r8") == 100);
-    REQUIRE(evalStr(*engine, "globalThis.r9") == "TypeError"); // unrelated native class
+    REQUIRE(evalStr(*engine, "globalThis.r9") == "TypeError");  // unrelated native class
     REQUIRE(evalStr(*engine, "globalThis.r10") == "TypeError"); // accessor without instance receiver
     REQUIRE(evalInt(*engine, "globalThis.r11") == 25);
     REQUIRE(evalInt(*engine, "globalThis.r12") == 5);
 
     // C++-side construction through Engine::newInstance()
     auto cppObj = engine->newInstance(kRxBaseMeta, jspp::binding::factory::newNativeInstanceFor<RxBase>());
-    REQUIRE(cppObj.get(String::newString("value")).asNumber().getInt32() == 5);
+    REQUIRE(cppObj->get(String::newString("value"))->asNumber()->getInt32() == 5);
 
     // Prototype-chain forgery: instanceof passes, but no payload exists.
     engine->evalScript(String::newString(R"(
@@ -191,7 +194,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: normal instance paths and
         try { fake.add(1); globalThis.fakeCall = 'no-throw'; }
         catch (e) { globalThis.fakeCall = (e instanceof TypeError) ? 'TypeError' : 'other'; }
     )"));
-    REQUIRE(engine->evalScript(String::newString("globalThis.fakeInstanceof")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.fakeInstanceof"))->asBoolean()->getValue());
     REQUIRE(evalStr(*engine, "globalThis.fakeCall") == "TypeError");
 
     REQUIRE(RxBase::s_alive >= 1); // b, d, cppObj alive until scope end
@@ -245,9 +248,9 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: invalid receivers are rej
         globalThis.after = 1 + 1; // the engine keeps working after the storm
     )"));
 
-    auto results = engine->evalScript(String::newString("globalThis.results.join('|')")).asString().getValue();
-    auto parts   = std::vector<std::string>{};
-    size_t start = 0;
+    auto   results = engine->evalScript(String::newString("globalThis.results.join('|')"))->asString()->getValue();
+    auto   parts   = std::vector<std::string>{};
+    size_t start   = 0;
     while (true) {
         auto pos = results.find('|', start);
         parts.push_back(results.substr(start, pos - start));
@@ -261,7 +264,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: invalid receivers are rej
     }
 
     // The member callbacks never ran: state untouched.
-    REQUIRE(engine->evalScript(String::newString("globalThis.instanceIntact")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.instanceIntact"))->asBoolean()->getValue());
     REQUIRE(evalInt(*engine, "globalThis.after") == 2);
 }
 
@@ -299,8 +302,8 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: foreign receiver trio") {
         // An object from a foreign ObjectTemplate with the same internal field
         // count, holding an unrelated (but valid, aligned) pointer.
         static int dummyStorage = 0;
-        auto*     isolate       = engine->isolate();
-        auto      tpl           = v8::ObjectTemplate::New(isolate);
+        auto*      isolate      = engine->isolate();
+        auto       tpl          = v8::ObjectTemplate::New(isolate);
         tpl->SetInternalFieldCount(2);
         auto maybe = tpl->NewInstance(engine->context());
         if (maybe.IsEmpty()) {
@@ -317,7 +320,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: foreign receiver trio") {
     };
     auto foreign = makeForeign();
 
-    engine->globalThis().set(String::newString("foreign"), foreign);
+    engine->globalThis()->set(String::newString("foreign"), foreign);
     engine->evalScript(String::newString(R"(
         const proto = RxBase.prototype;
         const desc  = Object.getOwnPropertyDescriptor(proto, 'value');
@@ -336,7 +339,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: foreign receiver trio") {
     REQUIRE(outcomes == "TypeError,TypeError,TypeError,TypeError");
 
     // trySetReferenceInternal refuses foreign objects without touching them.
-    auto inst = engine->evalScript(String::newString("new RxBase()")).asObject();
+    auto inst = engine->evalScript(String::newString("new RxBase()"))->asObject();
     REQUIRE_FALSE(engine->trySetReferenceInternal(foreign, inst));
     REQUIRE_FALSE(engine->trySetReferenceInternal(inst, foreign));
     REQUIRE(engine->trySetReferenceInternal(inst, inst));
@@ -384,12 +387,12 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: transparent proxy over a 
         globalThis.after = 1 + 1;
     )"));
 
-    REQUIRE(engine->evalScript(String::newString("globalThis.d1")).asBoolean().getValue());
-    REQUIRE(engine->evalScript(String::newString("globalThis.d2")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.d1"))->asBoolean()->getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.d2"))->asBoolean()->getValue());
     REQUIRE(evalStr(*engine, "globalThis.d3") == "TypeError");
     REQUIRE(evalStr(*engine, "globalThis.d4") == "TypeError");
     REQUIRE(evalStr(*engine, "globalThis.d5") == "TypeError");
-    REQUIRE(engine->evalScript(String::newString("globalThis.instanceIntact")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.instanceIntact"))->asBoolean()->getValue());
     REQUIRE(evalInt(*engine, "globalThis.after") == 2);
 }
 
@@ -440,13 +443,13 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: proxy conversions and ins
     )"));
 
     // Script instanceof walks the proxy prototype trap: true on both engines.
-    REQUIRE(engine->evalScript(String::newString("globalThis.jsInstanceof")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.jsInstanceof"))->asBoolean()->getValue());
 
     // Engine::isInstanceOf implements the same ECMA semantics on every backend
     // (QuickJS: JS_IsInstanceOf; V8: Value::InstanceOf): proxy traps and
     // Symbol.hasInstance are honored, so a proxied instance reports true.
     // instanceof success is still not evidence of a usable payload.
-    REQUIRE(engine->isInstanceOf(engine->evalScript(String::newString("globalThis.px")).asObject(), kRxBaseMeta));
+    REQUIRE(engine->isInstanceOf(engine->evalScript(String::newString("globalThis.px"))->asObject(), kRxBaseMeta));
 
     // instanceof success is never evidence of a usable payload: conversion and
     // member calls still fail safely.
@@ -502,7 +505,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: constructor paths and fai
     auto before = RxBase::s_constructed;
     {
         auto obj = engine->newInstance(kRxBaseMeta, jspp::binding::factory::newNativeInstanceFor<RxBase>());
-        REQUIRE(obj.get(String::newString("value")).asNumber().getInt32() == 5);
+        REQUIRE(obj->get(String::newString("value"))->asNumber()->getInt32() == 5);
     }
     REQUIRE(RxBase::s_constructed == before + 1);
 }
@@ -527,7 +530,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: lifecycle under GC") {
     // from the enclosing EngineScope, so `holder = null` could never make it
     // collectable. An IIFE leaves `undefined` as the completion value.
     // QuickJS is unaffected (explicitly refcounted JSValue).
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("makeRxBase"),
         Function::newFunction(binding::cpp_func([]() -> Local<Object> {
             auto& engine = EngineScope::currentEngineChecked();
@@ -572,9 +575,7 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: lifecycle under GC") {
     // An extracted method outliving its instance: a later call with an invalid
     // receiver must be rejected without touching freed memory.
     RxBase::resetCounters();
-    engine->evalScript(String::newString(
-        "(function () { globalThis.extracted = (new RxBase()).add; })(); true;"
-    ));
+    engine->evalScript(String::newString("(function () { globalThis.extracted = (new RxBase()).add; })(); true;"));
     runFullGc(*engine);
     REQUIRE(RxBase::s_alive == 0);
     engine->evalScript(String::newString(R"(
@@ -602,24 +603,18 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: proxy traps and native ca
     bool deleteResult = false;
 
     auto handler = Object::newObject();
-    handler.set(
-        String::newString("get"),
-        Function::newFunction([&](Arguments const& a) -> Local<Value> {
-            ++getCalls;
-            return String::newString("g");
-        })
-    );
-    handler.set(
-        String::newString("deleteProperty"),
-        Function::newFunction([&](Arguments const& a) -> Local<Value> {
-            ++deleteCalls;
-            return Boolean::newBoolean(deleteResult = true);
-        })
-    );
+    handler->set(String::newString("get"), Function::newFunction([&](Arguments const& a) -> Local<Value> {
+                     ++getCalls;
+                     return String::newString("g");
+                 }));
+    handler->set(String::newString("deleteProperty"), Function::newFunction([&](Arguments const& a) -> Local<Value> {
+                     ++deleteCalls;
+                     return Boolean::newBoolean(deleteResult = true);
+                 }));
 
     auto target = Object::newObject();
-    target.set(String::newString("k"), Number::newNumber(1));
-    engine->globalThis().set(String::newString("px"), Proxy::newProxy(target, handler));
+    target->set(String::newString("k"), Number::newNumber(1));
+    engine->globalThis()->set(String::newString("px"), Proxy::newProxy(target, handler));
 
     // Script side drives native traps synchronously (get / deleteProperty).
     engine->evalScript(String::newString(R"(
@@ -630,13 +625,13 @@ TEST_CASE_METHOD(NativeInteropFixture, "NativeInterop: proxy traps and native ca
     REQUIRE(deleteCalls == 1);
     REQUIRE(deleteResult);
     REQUIRE(evalStr(*engine, "globalThis.g1") == "g");
-    REQUIRE(engine->evalScript(String::newString("globalThis.g2")).asBoolean().getValue());
+    REQUIRE(engine->evalScript(String::newString("globalThis.g2"))->asBoolean()->getValue());
 
     // A native function behind an apply trap: the trap intercepts the call.
     auto nativeFn = Function::newFunction([](Arguments const& a) -> Local<Value> {
         return Number::newNumber(-1); // must be intercepted, never returned
     });
-    engine->globalThis().set(String::newString("nativeFn"), nativeFn);
+    engine->globalThis()->set(String::newString("nativeFn"), nativeFn);
     engine->evalScript(String::newString(R"(
         globalThis.pf = new Proxy(globalThis.nativeFn, {
             apply(target, thisArg, args) {

@@ -60,9 +60,7 @@ public:
         return DataEntry{std::string{name}, "1234567890", "test", "test"};
     }
 
-    DataEntryOpt fromId(std::string_view id) const {
-        return DataEntry{"test", std::string{id}, "test", "test"};
-    }
+    DataEntryOpt fromId(std::string_view id) const { return DataEntry{"test", std::string{id}, "test", "test"}; }
 
     DataEntryOpt notFound() const { return std::nullopt; }
 
@@ -192,30 +190,28 @@ auto const DataEntryMeta = defClass<DataRegistry::DataEntry>("DataEntry")
                                .prop("payload", &DataRegistry::DataEntry::payload)
                                .build();
 
-auto const DataRegistryMeta = defClass<void>("DataRegistry")
-                                  .instanceProvider([]() -> DataRegistry& { return DataRegistry::instance(); })
-                                  .func("fromName", &DataRegistry::fromName)
-                                  .func("fromId", &DataRegistry::fromId)
-                                  .func("notFound", &DataRegistry::notFound)
-                                  .func(
-                                      "describe",
-                                      static_cast<std::string (DataRegistry::*)(std::string_view) const>(
-                                          &DataRegistry::describe
-                                      ),
-                                      static_cast<std::string (DataRegistry::*)(std::string_view, std::string_view)
-                                                       const>(&DataRegistry::describe)
-                                  )
-                                  .build();
+auto const DataRegistryMeta =
+    defClass<void>("DataRegistry")
+        .instanceProvider([]() -> DataRegistry& { return DataRegistry::instance(); })
+        .func("fromName", &DataRegistry::fromName)
+        .func("fromId", &DataRegistry::fromId)
+        .func("notFound", &DataRegistry::notFound)
+        .func(
+            "describe",
+            static_cast<std::string (DataRegistry::*)(std::string_view) const>(&DataRegistry::describe),
+            static_cast<std::string (DataRegistry::*)(std::string_view, std::string_view) const>(
+                &DataRegistry::describe
+            )
+        )
+        .build();
 
 auto const CountingRegistryMeta = defClass<void>("CountingRegistry")
                                       .instanceProvider(&countingProvider)
                                       .func("fromId", &DataRegistry::fromId)
                                       .build();
 
-auto const NullRegistryMeta = defClass<void>("NullRegistry")
-                                  .instanceProvider(&nullProvider)
-                                  .func("fromName", &DataRegistry::fromName)
-                                  .build();
+auto const NullRegistryMeta =
+    defClass<void>("NullRegistry").instanceProvider(&nullProvider).func("fromName", &DataRegistry::fromName).build();
 
 auto const PointerRegistryMeta = defClass<void>("PointerRegistry")
                                      .instanceProvider(&pointerProvider)
@@ -240,7 +236,7 @@ auto const DerivedRegistryMeta = defClass<void>("DerivedRegistry")
                                      .build();
 
 // Ordinary static bindings used alongside provider-backed methods.
-int mixedAdd(int a, int b) { return a + b; }
+int         mixedAdd(int a, int b) { return a + b; }
 std::string mixedConcat(std::string a, std::string b) { return a + b; }
 std::string mixedConcat(std::string a, int b) { return a + std::to_string(b); }
 
@@ -290,29 +286,31 @@ TEST_CASE_METHOD(InstanceProviderFixture, "InstanceProvider: binds instance meth
     engine->registerClass(DataEntryMeta);
     engine->registerClass(DataRegistryMeta);
 
-    auto result = engine->evalScript(String::newString(
-        "[DataRegistry.fromName('alpha').name, DataRegistry.fromName('alpha').uniqueId, "
-        "DataRegistry.fromName('alpha').desc, DataRegistry.fromName('alpha').payload].join('|')"
-    ));
-    REQUIRE(result.isString());
-    REQUIRE(result.asString().getValue() == "alpha|1234567890|test|test");
+    auto result = engine->evalScript(
+        String::newString(
+            "[DataRegistry.fromName('alpha').name, DataRegistry.fromName('alpha').uniqueId, "
+            "DataRegistry.fromName('alpha').desc, DataRegistry.fromName('alpha').payload].join('|')"
+        )
+    );
+    REQUIRE(result->isString());
+    REQUIRE(result->asString()->getValue() == "alpha|1234567890|test|test");
 
     result = engine->evalScript(String::newString("DataRegistry.fromId('id-42').uniqueId"));
-    REQUIRE(result.isString());
-    REQUIRE(result.asString().getValue() == "id-42");
+    REQUIRE(result->isString());
+    REQUIRE(result->asString()->getValue() == "id-42");
 
     // An empty std::optional<T> maps to JS null.
     result = engine->evalScript(String::newString("DataRegistry.notFound()"));
-    REQUIRE(result.isNull());
+    REQUIRE(result->isNull());
 
     // Overload set of member function pointers.
     result = engine->evalScript(String::newString("DataRegistry.describe('alpha')"));
-    REQUIRE(result.isString());
-    REQUIRE(result.asString().getValue() == "name:alpha");
+    REQUIRE(result->isString());
+    REQUIRE(result->asString()->getValue() == "name:alpha");
 
     result = engine->evalScript(String::newString("DataRegistry.describe('alpha', '!')"));
-    REQUIRE(result.isString());
-    REQUIRE(result.asString().getValue() == "name:alpha!");
+    REQUIRE(result->isString());
+    REQUIRE(result->asString()->getValue() == "name:alpha!");
 
     // Argument count mismatch.
     REQUIRE_THROWS_MATCHES(
@@ -353,7 +351,7 @@ TEST_CASE_METHOD(InstanceProviderFixture, "InstanceProvider: provider is invoked
     REQUIRE(g_providerCalls == 2);
 
     auto result = engine->evalScript(String::newString("CountingRegistry.fromId('c').uniqueId"));
-    REQUIRE(result.asString().getValue() == "c");
+    REQUIRE(result->asString()->getValue() == "c");
     REQUIRE(g_providerCalls == 3);
 }
 
@@ -366,16 +364,16 @@ TEST_CASE_METHOD(InstanceProviderFixture, "InstanceProvider: pointer and const p
     engine->registerClass(ConstPointerRegistryMeta);
 
     auto result = engine->evalScript(String::newString("PointerRegistry.fromName('ptr').name"));
-    REQUIRE(result.asString().getValue() == "ptr");
+    REQUIRE(result->asString()->getValue() == "ptr");
 
     result = engine->evalScript(String::newString("ConstRegistry.fromName('const').name"));
-    REQUIRE(result.asString().getValue() == "const");
+    REQUIRE(result->asString()->getValue() == "const");
 
     result = engine->evalScript(String::newString("ConstRegistry.cached().payload"));
-    REQUIRE(result.asString().getValue() == "cached-payload");
+    REQUIRE(result->asString()->getValue() == "cached-payload");
 
     result = engine->evalScript(String::newString("ConstPointerRegistry.fromId('cptr').uniqueId"));
-    REQUIRE(result.asString().getValue() == "cptr");
+    REQUIRE(result->asString()->getValue() == "cptr");
 }
 
 TEST_CASE_METHOD(InstanceProviderFixture, "InstanceProvider: ordinary static bindings are unaffected") {
@@ -388,39 +386,39 @@ TEST_CASE_METHOD(InstanceProviderFixture, "InstanceProvider: ordinary static bin
 
     // Provider-backed member methods.
     auto result = engine->evalScript(String::newString("MixedRegistry.fromName('mix').name"));
-    REQUIRE(result.asString().getValue() == "mix");
+    REQUIRE(result->asString()->getValue() == "mix");
 
     // Ordinary static function on the same class.
     result = engine->evalScript(String::newString("MixedRegistry.add(2, 3)"));
-    REQUIRE(result.asNumber().getInt32() == 5);
+    REQUIRE(result->asNumber()->getInt32() == 5);
 
     // Ordinary static overload set on the same class.
     result = engine->evalScript(String::newString("MixedRegistry.concat('a', 'b')"));
-    REQUIRE(result.asString().getValue() == "ab");
+    REQUIRE(result->asString()->getValue() == "ab");
 
     result = engine->evalScript(String::newString("MixedRegistry.concat('a', 1)"));
-    REQUIRE(result.asString().getValue() == "a1");
+    REQUIRE(result->asString()->getValue() == "a1");
 
     // Static property on the same class.
     result = engine->evalScript(String::newString("MixedRegistry.version"));
-    REQUIRE(result.asString().getValue() == "1.0");
+    REQUIRE(result->asString()->getValue() == "1.0");
 
     // Static functions registered before the provider are preserved across the builder transition.
     result = engine->evalScript(String::newString("LateProvider.add(4, 5)"));
-    REQUIRE(result.asNumber().getInt32() == 9);
+    REQUIRE(result->asNumber()->getInt32() == 9);
 
     result = engine->evalScript(String::newString("LateProvider.fromId('late').uniqueId"));
-    REQUIRE(result.asString().getValue() == "late");
+    REQUIRE(result->asString()->getValue() == "late");
 
     // A static class without a provider behaves exactly as before.
     result = engine->evalScript(String::newString("LegacyStatic.add(6, 7)"));
-    REQUIRE(result.asNumber().getInt32() == 13);
+    REQUIRE(result->asNumber()->getInt32() == 13);
 
     result = engine->evalScript(String::newString("LegacyStatic.concat('x', 2)"));
-    REQUIRE(result.asString().getValue() == "x2");
+    REQUIRE(result->asString()->getValue() == "x2");
 
     result = engine->evalScript(String::newString("LegacyStatic.version"));
-    REQUIRE(result.asString().getValue() == "1.0");
+    REQUIRE(result->asString()->getValue() == "1.0");
 }
 
 TEST_CASE_METHOD(InstanceProviderFixture, "InstanceProvider: null pointer is rejected at call time") {
@@ -444,14 +442,14 @@ TEST_CASE_METHOD(InstanceProviderFixture, "InstanceProvider: derived instance ca
     // Every call re-invokes its provider copy, all returning the same external instance, so state
     // is preserved across calls and methods.
     g_derivedRegistry.value_ = 0;
-    auto result = engine->evalScript(String::newString("DerivedRegistry.mutableValue()"));
-    REQUIRE(result.asNumber().getInt32() == 1);
+    auto result              = engine->evalScript(String::newString("DerivedRegistry.mutableValue()"));
+    REQUIRE(result->asNumber()->getInt32() == 1);
 
     result = engine->evalScript(String::newString("DerivedRegistry.mutableValue()"));
-    REQUIRE(result.asNumber().getInt32() == 2);
+    REQUIRE(result->asNumber()->getInt32() == 2);
 
     result = engine->evalScript(String::newString("DerivedRegistry.constValue()"));
-    REQUIRE(result.asNumber().getInt32() == 2);
+    REQUIRE(result->asNumber()->getInt32() == 2);
 }
 
 TEST_CASE("InstanceProvider: provider outlives the builder") {
@@ -469,7 +467,7 @@ TEST_CASE("InstanceProvider: provider outlives the builder") {
         engine->registerClass(meta);
 
         auto result = engine->evalScript(String::newString("EphemeralRegistry.fromName('alive').name"));
-        REQUIRE(result.asString().getValue() == "alive");
+        REQUIRE(result->asString()->getValue() == "alive");
     }
     engine.reset();
 }

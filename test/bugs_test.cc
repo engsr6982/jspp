@@ -262,8 +262,8 @@ TEST_CASE_METHOD(BugTestFixture, "Bug: member pointer prop should reference nest
         t.role.water = 99;
         t.environment.water === 42 && t.role.water === 99;
     )"));
-    REQUIRE(result.isBoolean());
-    REQUIRE(result.asBoolean().getValue());
+    REQUIRE(result->isBoolean());
+    REQUIRE(result->asBoolean()->getValue());
 }
 
 TEST_CASE_METHOD(BugTestFixture, "Bug: member pointer prop explicit kCopy must not affect original", "[bugs]") {
@@ -277,8 +277,8 @@ TEST_CASE_METHOD(BugTestFixture, "Bug: member pointer prop explicit kCopy must n
         t.env_copy.water = 1;
         t.environment.water === 3;
     )"));
-    REQUIRE(result.isBoolean());
-    REQUIRE(result.asBoolean().getValue());
+    REQUIRE(result->isBoolean());
+    REQUIRE(result->asBoolean()->getValue());
 }
 
 // const 宿主（通过 const 引用暴露）-> 子成员包装必须只读
@@ -383,8 +383,8 @@ TEST_CASE_METHOD(BugTestFixture, "Bug: const-ref + kCopy must produce mutable co
         t.water = 42;                 // 副本必须可写
         l.getTableCopy().water === 5; // 原对象不变（副本独立）
     )"));
-    REQUIRE(result.isBoolean());
-    REQUIRE(result.asBoolean().getValue());
+    REQUIRE(result->isBoolean());
+    REQUIRE(result->asBoolean()->getValue());
 }
 
 TEST_CASE_METHOD(BugTestFixture, "Bug: lambda method binding (const-ref kCopy / by-value automatic / args)", "[bugs]") {
@@ -513,8 +513,8 @@ TEST_CASE_METHOD(BugTestFixture, "ReferenceInternal: JS-held object - script rel
         globalThis.s = a.state;
         a.id === 7 && s.alive === true && s.dead === false;
     )"));
-    REQUIRE(r1.isBoolean());
-    REQUIRE(r1.asBoolean().getValue());
+    REQUIRE(r1->isBoolean());
+    REQUIRE(r1->asBoolean()->getValue());
 
     // 脚本释放父引用：子可达 -> 父内存绝不可被回收
     engine->evalScript(String::newString("globalThis.a = null;"));
@@ -522,7 +522,7 @@ TEST_CASE_METHOD(BugTestFixture, "ReferenceInternal: JS-held object - script rel
     CHECK(g_actorDeleted == actorBase);
     // 子对象状态正常且仍可写回（证明父内存确实存活）
     auto r2 = engine->evalScript(String::newString("s.alive === true && (s.dead = true, s.dead === true);"));
-    REQUIRE(r2.asBoolean().getValue());
+    REQUIRE(r2->asBoolean()->getValue());
 
     // 脚本释放子引用：隐藏属性解除 -> 父安全回收，恰好一次
     engine->evalScript(String::newString("globalThis.s = null;"));
@@ -554,12 +554,12 @@ TEST_CASE_METHOD(
         globalThis.s = a.state;
         a.id === 1 && s.alive === true; // 删除前父子状态正常
     )"));
-    REQUIRE(r.asBoolean().getValue());
+    REQUIRE(r->asBoolean()->getValue());
 
     // 模拟“尽责的 C++ 宿主”：delete 前使父包装器过期
-    auto aVal = engine->globalThis().get(String::newString("a"));
-    REQUIRE(aVal.isObject());
-    engine->getInstancePayload(aVal.asObject())->getHolder().invalidate();
+    auto aVal = engine->globalThis()->get(String::newString("a"));
+    REQUIRE(aVal->isObject());
+    engine->getInstancePayload(aVal->asObject())->getHolder().invalidate();
     ActorWorld::release(); // C++ delete
     CHECK(g_actorDeleted == actorBase + 1);
 
@@ -594,7 +594,7 @@ TEST_CASE_METHOD(
 
     // C++ 侧持有父包装器句柄，脚本随后放弃引用（父包装器只由子的隐藏引用保活）
     Global<Object> aWrapper;
-    aWrapper.reset(engine->globalThis().get(String::newString("a")).asObject());
+    aWrapper.reset(engine->globalThis()->get(String::newString("a"))->asObject());
     engine->evalScript(String::newString("globalThis.a = null;"));
 
     // C++ 持有对象时的做法：delete 前先 invalidate() 父包装器
@@ -629,12 +629,12 @@ TEST_CASE_METHOD(BugTestFixture, "ReferenceInternal: JS-held object - C++ cleans
 
     // C++ 主动清理父引用：子仍钉住父 -> 不得析构
     auto gt = engine->globalThis();
-    gt.remove(String::newString("a"));
+    gt->remove(String::newString("a"));
     engine->gc();
     CHECK(g_actorDeleted == actorBase);
 
     // C++ 主动清理子引用：父子一并安全回收，各恰好一次
-    gt.remove(String::newString("s"));
+    gt->remove(String::newString("s"));
     engine->gc();
 #ifdef JSPP_BACKEND_QUICKJS
     // V8 的 gc() 只发出内存压力提示，不保证同步回收包装器，析构计数无法在这里校验
@@ -662,7 +662,7 @@ TEST_CASE_METHOD(BugTestFixture, "ReferenceInternal: C++-held object - script re
         globalThis.a = null;
         s.alive === true;
     )"));
-    REQUIRE(r1.asBoolean().getValue());
+    REQUIRE(r1->asBoolean()->getValue());
     CHECK(ActorWorld::held());
 
     // 脚本释放 s：两个非拥有包装器先后回收，C++ 对象必须毫发无损
@@ -676,7 +676,7 @@ TEST_CASE_METHOD(BugTestFixture, "ReferenceInternal: C++-held object - script re
         globalThis.b = ActorWorld.current();
         b.id === 9 && b.state.alive === true;
     )"));
-    REQUIRE(r2.asBoolean().getValue());
+    REQUIRE(r2->asBoolean()->getValue());
     engine->evalScript(String::newString("globalThis.b = null;"));
     engine->gc();
 
@@ -690,31 +690,31 @@ TEST_CASE_METHOD(BugTestFixture, "ReferenceInternal: C++-held object - script re
 TEST_CASE_METHOD(BugTestFixture, "Bug: Local<T>::kind() object-like kinds swallowed by kObject") {
     EngineScope lock{*engine};
 
-    REQUIRE_NOTHROW(Undefined::newUndefined().asValue().kind() == ValueKind::kUndefined);
-    REQUIRE_NOTHROW(Null::newNull().asValue().kind() == ValueKind::kNull);
-    REQUIRE_NOTHROW(Boolean::newBoolean(true).asValue().kind() == ValueKind::kBoolean);
-    REQUIRE_NOTHROW(Number::newNumber(1.0).asValue().kind() == ValueKind::kNumber);
-    REQUIRE_NOTHROW(BigInt::newBigInt(1).asValue().kind() == ValueKind::kBigInt);
-    REQUIRE_NOTHROW(String::newString("1").asValue().kind() == ValueKind::kString);
-    REQUIRE_NOTHROW(Symbol::newSymbol().asValue().kind() == ValueKind::kSymbol);
-    REQUIRE_NOTHROW(Object::newObject().asValue().kind() == ValueKind::kObject);
-    REQUIRE_NOTHROW(Array::newArray().asValue().kind() == ValueKind::kArray);
+    REQUIRE_NOTHROW(Undefined::newUndefined()->asValue()->kind() == ValueKind::kUndefined);
+    REQUIRE_NOTHROW(Null::newNull()->asValue()->kind() == ValueKind::kNull);
+    REQUIRE_NOTHROW(Boolean::newBoolean(true)->asValue()->kind() == ValueKind::kBoolean);
+    REQUIRE_NOTHROW(Number::newNumber(1.0)->asValue()->kind() == ValueKind::kNumber);
+    REQUIRE_NOTHROW(BigInt::newBigInt(1)->asValue()->kind() == ValueKind::kBigInt);
+    REQUIRE_NOTHROW(String::newString("1")->asValue()->kind() == ValueKind::kString);
+    REQUIRE_NOTHROW(Symbol::newSymbol()->asValue()->kind() == ValueKind::kSymbol);
+    REQUIRE_NOTHROW(Object::newObject()->asValue()->kind() == ValueKind::kObject);
+    REQUIRE_NOTHROW(Array::newArray()->asValue()->kind() == ValueKind::kArray);
     REQUIRE_NOTHROW(
-        Function::newFunction([](Arguments const&) -> Local<Value> { return {}; }).asValue().kind()
+        Function::newFunction([](Arguments const&) -> Local<Value> { return {}; })->asValue()->kind()
         == ValueKind::kFunction
     );
-    REQUIRE_NOTHROW(PromiseResolver::newResolver().promise().asValue().kind() == ValueKind::kPromise);
-    REQUIRE_NOTHROW(Proxy::newProxy(Object::newObject(), Object::newObject()).asValue().kind() == ValueKind::kProxy);
+    REQUIRE_NOTHROW(PromiseResolver::newResolver().promise()->asValue()->kind() == ValueKind::kPromise);
+    REQUIRE_NOTHROW(Proxy::newProxy(Object::newObject(), Object::newObject())->asValue()->kind() == ValueKind::kProxy);
 
     // interop
     REQUIRE_NOTHROW(
-        engine->evalScript(String::newString("(function() { return 'a'; })")).kind() == ValueKind::kFunction
+        engine->evalScript(String::newString("(function() { return 'a'; })"))->kind() == ValueKind::kFunction
     );
     ValueKind kind;
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("ensureFn"),
         Function::newFunction([&kind](Arguments const& args) -> Local<Value> {
-            kind = args[0].kind();
+            kind = args[0]->kind();
             return {};
         })
     );
@@ -772,14 +772,14 @@ TEST_CASE_METHOD(
     engine->registerModule(kLazyBindModuleMeta); // registered, NOT imported, NOT registerClass'd
 
     auto receiveFn =
-        engine->evalScript(String::newString("(function (ev) { globalThis.__lazyResult = ev.value; })")).asFunction();
+        engine->evalScript(String::newString("(function (ev) { globalThis.__lazyResult = ev.value; })"))->asFunction();
 
     LazyBindEvent ev{42};
     // Without lazy binding this throws: Class not registered: struct LazyBindEvent
     REQUIRE_NOTHROW(
-        receiveFn.call(engine->globalThis(), {binding::toJs(ev, binding::ReturnValuePolicy::kReference, {})})
+        receiveFn->call(engine->globalThis(), {binding::toJs(ev, binding::ReturnValuePolicy::kReference, {})})
     );
-    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyResult")).asNumber().getInt32() == 42);
+    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyResult"))->asNumber()->getInt32() == 42);
 }
 
 struct LazyBindBase {
@@ -794,10 +794,10 @@ struct LazyBindDerived : LazyBindBase {
 static auto const kLazyBindBaseMeta =
     binding::defClass<LazyBindBase>("LazyBindBase").ctor<>().method("kind", &LazyBindBase::kind).build();
 static auto const kLazyBindDerivedMeta = binding::defClass<LazyBindDerived>("LazyBindDerived")
-                                      .inherit<LazyBindBase>(kLazyBindBaseMeta)
-                                      .ctor<>()
-                                      .prop("extra", &LazyBindDerived::extra)
-                                      .build();
+                                             .inherit<LazyBindBase>(kLazyBindBaseMeta)
+                                             .ctor<>()
+                                             .prop("extra", &LazyBindDerived::extra)
+                                             .build();
 static auto const kLazyBindDerivedModuleMeta =
     binding::defModule("lazy_bind_derived_mod").export_class(kLazyBindDerivedMeta).build();
 
@@ -811,19 +811,24 @@ TEST_CASE_METHOD(
     engine->registerClass(kLazyBindBaseMeta); // base is bound, the derived class is not
     engine->registerModule(kLazyBindDerivedModuleMeta);
 
-    auto receiveFn = engine->evalScript(String::newString(
-        "(function (ev) { globalThis.__lazyKind = ev.kind(); globalThis.__lazyExtra = ev.extra; })"
-    )).asFunction();
+    auto receiveFn =
+        engine
+            ->evalScript(
+                String::newString(
+                    "(function (ev) { globalThis.__lazyKind = ev.kind(); globalThis.__lazyExtra = ev.extra; })"
+                )
+            )
+            ->asFunction();
 
     LazyBindDerived d;
-    LazyBindBase&  base = d;
+    LazyBindBase&   base = d;
     // Without lazy binding the conversion falls back to the bound base class,
     // and ev.extra is undefined on the wrapped object
     REQUIRE_NOTHROW(
-        receiveFn.call(engine->globalThis(), {binding::toJs(base, binding::ReturnValuePolicy::kReference, {})})
+        receiveFn->call(engine->globalThis(), {binding::toJs(base, binding::ReturnValuePolicy::kReference, {})})
     );
-    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyKind")).asNumber().getInt32() == 2);
-    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyExtra")).asNumber().getInt32() == 7);
+    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyKind"))->asNumber()->getInt32() == 2);
+    REQUIRE(engine->evalScript(String::newString("globalThis.__lazyExtra"))->asNumber()->getInt32() == 7);
 }
 
 TEST_CASE_METHOD(
@@ -837,23 +842,23 @@ TEST_CASE_METHOD(
     REQUIRE(engine->ensureClassBound(typeid(LazyBindEvent)) != nullptr);
 
     // Importing the module afterwards must skip already-bound classes
-    REQUIRE_NOTHROW(engine->evalModule(String::newString(
-        "import * as m from 'lazy_bind_mod';\nglobalThis.__lazyCtor = m.LazyBindEvent;\n"
-    )));
+    REQUIRE_NOTHROW(engine->evalModule(
+        String::newString("import * as m from 'lazy_bind_mod';\nglobalThis.__lazyCtor = m.LazyBindEvent;\n")
+    ));
 
-    auto ctor = engine->globalThis().get(String::newString("__lazyCtor"));
-    REQUIRE(ctor.isFunction());
+    auto ctor = engine->globalThis()->get(String::newString("__lazyCtor"));
+    REQUIRE(ctor->isFunction());
 }
 
-static auto const kLazyBindStaticMeta = binding::defClass<void>("LazyBindStatic")
-                                            .func("ping", []() { return 1; })
-                                            .build();
+static auto const kLazyBindStaticMeta =
+    binding::defClass<void>("LazyBindStatic").func("ping", []() { return 1; }).build();
 static auto const kLazyBindStaticModuleMeta =
     binding::defModule("lazy_bind_static_mod").export_class(kLazyBindStaticMeta).build();
 
 TEST_CASE_METHOD(
     BugTestFixture,
-    "Bug: static (no-constructor) class from a registered module is never instance-bound by ensureClassBound and imports cleanly",
+    "Bug: static (no-constructor) class from a registered module is never instance-bound by ensureClassBound and "
+    "imports cleanly",
     "[bugs]"
 ) {
     EngineScope lock{*engine};
@@ -864,12 +869,14 @@ TEST_CASE_METHOD(
     REQUIRE(engine->ensureClassBound(typeid(void)) == nullptr);
 
     // The import path binds static classes normally
-    REQUIRE_NOTHROW(engine->evalModule(String::newString(
-        "import * as m from 'lazy_bind_static_mod';\nglobalThis.__lazyStatic = m.LazyBindStatic;\n"
-    )));
-    auto staticObj = engine->globalThis().get(String::newString("__lazyStatic"));
-    REQUIRE(staticObj.isObject());
-    REQUIRE(staticObj.asObject().get(String::newString("ping")).asFunction().call({}, {}).asNumber().getInt32() == 1);
+    REQUIRE_NOTHROW(engine->evalModule(
+        String::newString("import * as m from 'lazy_bind_static_mod';\nglobalThis.__lazyStatic = m.LazyBindStatic;\n")
+    ));
+    auto staticObj = engine->globalThis()->get(String::newString("__lazyStatic"));
+    REQUIRE(staticObj->isObject());
+    REQUIRE(
+        staticObj->asObject()->get(String::newString("ping"))->asFunction()->call({}, {})->asNumber()->getInt32() == 1
+    );
 
     // Binding a static class does not put it into the instance-class mapping
     REQUIRE(engine->ensureClassBound(typeid(void)) == nullptr);

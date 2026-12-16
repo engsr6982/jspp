@@ -79,7 +79,7 @@ int main() {
         dog.bark(3);      // Returns "Max barked 3 times!"
     )"));
 
-    std::cout << result.asString().getValue() << std::endl;
+    std::cout << result->asString()->getValue() << std::endl;
     return 0;
 }
 ```
@@ -188,12 +188,12 @@ void example() {
     });
     auto ensure = jspp::Function::newFunction([](jspp::Arguments const& arguments) -> jspp::Local<jspp::Value> {
         assert(arguments.length() == 1);
-        assert(arguments[0].isString());
-        assert(arguments[0].asString().getValue() == msg);
+        assert(arguments[0]->isString());
+        assert(arguments[0]->asString()->getValue() == msg);
         return {};
     });
-    engine->globalThis().set(jspp::String::newString("throwr"), thowr);
-    engine->globalThis().set(jspp::String::newString("ensure"), ensure);
+    engine->globalThis()->set(jspp::String::newString("throwr"), thowr);
+    engine->globalThis()->set(jspp::String::newString("ensure"), ensure);
 
     engine->evalScript(jspp::String::newString("try { throwr() } catch (e) { ensure(e.message) }"));
 }
@@ -237,7 +237,7 @@ void main() {
     jspp::EngineScope scope{engine.get()};
     engine->registerClass(meta);
 
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("test"), //
         Function::newFunction(cpp_func([](Plugin& plugin) {
             plugin.bootstrap();

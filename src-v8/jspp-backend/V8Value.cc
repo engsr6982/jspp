@@ -30,47 +30,47 @@ namespace jspp {
 
 Local<Null> Null::newNull() {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Null>{v8::Null(isolate)};
+    return ValueHelper::wrap<Null>(v8::Null(isolate));
 }
 
 
 Local<Undefined> Undefined::newUndefined() {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Undefined>{v8::Undefined(isolate)};
+    return ValueHelper::wrap<Undefined>(v8::Undefined(isolate));
 }
 
 
 Local<Boolean> Boolean::newBoolean(bool b) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Boolean>{v8::Boolean::New(isolate, b)};
+    return ValueHelper::wrap<Boolean>(v8::Boolean::New(isolate, b));
 }
 
 
 Local<Number> Number::newNumber(double d) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Number>{v8::Number::New(isolate, d)};
+    return ValueHelper::wrap<Number>(v8::Number::New(isolate, d));
 }
 Local<Number> Number::newNumber(int32_t i32) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Number>{v8::Integer::New(isolate, i32)};
+    return ValueHelper::wrap<Number>(v8::Integer::New(isolate, i32));
 }
 Local<Number> Number::newNumber(float f) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Number>{v8::Number::New(isolate, f)};
+    return ValueHelper::wrap<Number>(v8::Number::New(isolate, f));
 }
 Local<Number> Number::newNumber(uint32_t u32) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Number>{v8::Integer::NewFromUnsigned(isolate, u32)};
+    return ValueHelper::wrap<Number>(v8::Integer::NewFromUnsigned(isolate, u32));
 }
 
 
 Local<BigInt> BigInt::newBigInt(int64_t i) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<BigInt>{v8::BigInt::New(isolate, i)};
+    return ValueHelper::wrap<BigInt>(v8::BigInt::New(isolate, i));
 }
 Local<BigInt> BigInt::newBigIntUnsigned(uint64_t i) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<BigInt>{v8::BigInt::NewFromUnsigned(isolate, i)};
+    return ValueHelper::wrap<BigInt>(v8::BigInt::NewFromUnsigned(isolate, i));
 }
 
 
@@ -84,24 +84,24 @@ Local<String> String::newString(std::string_view str) {
     auto v8Str =
         v8::String::NewFromUtf8(isolate, str.data(), v8::NewStringType::kNormal, static_cast<int>(str.length()));
     v8_backend::V8Helper::rethrowException(vtry);
-    return Local<String>{v8Str.ToLocalChecked()};
+    return ValueHelper::wrap<String>(v8Str.ToLocalChecked());
 }
 
 Local<Symbol> Symbol::newSymbol() {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Symbol>{v8::Symbol::New(isolate)};
+    return ValueHelper::wrap<Symbol>(v8::Symbol::New(isolate));
 }
 Local<Symbol> Symbol::newSymbol(std::string_view description) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    auto v8Sym   = v8::Symbol::New(isolate, ValueHelper::unwrap(String::newString(description)));
-    return Local<Symbol>{v8Sym};
+    auto v8Sym   = v8::Symbol::New(isolate, ValueHelper::unwrap(String::newString(description)).As<v8::String>());
+    return ValueHelper::wrap<Symbol>(v8Sym);
 }
 Local<Symbol> Symbol::newSymbol(const char* description) { return newSymbol(std::string_view{description}); }
 Local<Symbol> Symbol::newSymbol(std::string const& description) { return newSymbol(description.c_str()); }
 
 Local<Symbol> Symbol::forKey(Local<String> const& str) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Symbol>{v8::Symbol::For(isolate, ValueHelper::unwrap(str))};
+    return ValueHelper::wrap<Symbol>(v8::Symbol::For(isolate, ValueHelper::unwrap(str).As<v8::String>()));
 }
 
 
@@ -146,19 +146,19 @@ Local<Function> Function::newFunction(FunctionCallback&& cb) {
         delete reinterpret_cast<AssociateResources*>(data);
     });
 
-    return Local<Function>{v8Func.ToLocalChecked()};
+    return ValueHelper::wrap<Function>(v8Func.ToLocalChecked());
 }
 
 
 Local<Object> Object::newObject() {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Object>{v8::Object::New(isolate)};
+    return ValueHelper::wrap<Object>(v8::Object::New(isolate));
 }
 
 
 Local<Array> Array::newArray(size_t length) {
     auto isolate = v8_backend::V8Helper::currentIsolateChecked();
-    return Local<Array>{v8::Array::New(isolate, static_cast<int>(length))};
+    return ValueHelper::wrap<Array>(v8::Array::New(isolate, static_cast<int>(length)));
 }
 
 
@@ -220,24 +220,26 @@ Local<Proxy> Proxy::newProxy(Local<Object> const& target, Local<Object> const& h
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
 
     v8::TryCatch vtry{isolate};
-    auto         maybe = v8::Proxy::New(ctx, ValueHelper::unwrap(target), ValueHelper::unwrap(handler));
+    auto         maybe = v8::Proxy::New(
+        ctx,
+        ValueHelper::unwrap(target).As<v8::Object>(),
+        ValueHelper::unwrap(handler).As<v8::Object>()
+    );
     if (maybe.IsEmpty()) {
         v8_backend::V8Helper::rethrowException(vtry);
     }
     return ValueHelper::wrap<Proxy>(maybe.ToLocalChecked());
 }
 
-Local<Value> Local<Proxy>::target() const {
+Local<Value> Proxy::target() const {
     // jspp introspection extension; V8 returns null once the proxy is revoked.
-    return Local<Value>{val->GetTarget()};
+    return ValueHelper::wrap<Value>(impl_.As<v8::Proxy>()->GetTarget());
 }
 
-Local<Value> Local<Proxy>::handler() const {
-    return Local<Value>{val->GetHandler()};
-}
+Local<Value> Proxy::handler() const { return ValueHelper::wrap<Value>(impl_.As<v8::Proxy>()->GetHandler()); }
 
-PromiseState Local<Promise>::state() const {
-    switch (val->State()) {
+PromiseState Promise::state() const {
+    switch (impl_.As<v8::Promise>()->State()) {
     case v8::Promise::kPending:
         return PromiseState::kPending;
     case v8::Promise::kFulfilled:
@@ -245,45 +247,49 @@ PromiseState Local<Promise>::state() const {
     case v8::Promise::kRejected:
         return PromiseState::kRejected;
     }
-    [[unlikely]] throw Exception{"Local<Promise>::state(): unknown promise state"};
+    [[unlikely]] throw Exception{"Promise::state(): unknown promise state"};
 }
 
-Local<Value> Local<Promise>::result() const {
-    if (val->State() == v8::Promise::kPending) {
-        throw Exception{"Local<Promise>::result(): promise is pending"};
+Local<Value> Promise::result() const {
+    if (impl_.As<v8::Promise>()->State() == v8::Promise::kPending) {
+        throw Exception{"Promise::result(): promise is pending"};
     }
-    return Local<Value>{val->Result()};
+    return ValueHelper::wrap<Value>(impl_.As<v8::Promise>()->Result());
 }
 
-Local<Promise> Local<Promise>::then(Local<Function> const& onFulfilled, Local<Function> const& onRejected) const {
+Local<Promise> Promise::then(Local<Function> const& onFulfilled, Local<Function> const& onRejected) const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
 
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Then(ctx, ValueHelper::unwrap(onFulfilled), ValueHelper::unwrap(onRejected));
+    auto         maybe = impl_.As<v8::Promise>()->Then(
+        ctx,
+        ValueHelper::unwrap(onFulfilled).As<v8::Function>(),
+        ValueHelper::unwrap(onRejected).As<v8::Function>()
+    );
     if (maybe.IsEmpty()) {
         v8_backend::V8Helper::rethrowException(vtry);
     }
     return ValueHelper::wrap<Promise>(maybe.ToLocalChecked());
 }
 
-Local<Promise> Local<Promise>::then(Local<Function> const& onFulfilled) const {
+Local<Promise> Promise::then(Local<Function> const& onFulfilled) const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
 
     v8::TryCatch vtry{isolate};
     // Native single-handler overload; the two-argument Then does not accept
     // empty handles for absent handlers.
-    auto maybe = val->Then(ctx, ValueHelper::unwrap(onFulfilled));
+    auto maybe = impl_.As<v8::Promise>()->Then(ctx, ValueHelper::unwrap(onFulfilled).As<v8::Function>());
     if (maybe.IsEmpty()) {
         v8_backend::V8Helper::rethrowException(vtry);
     }
     return ValueHelper::wrap<Promise>(maybe.ToLocalChecked());
 }
 
-Local<Promise> Local<Promise>::catchError(Local<Function> const& onRejected) const {
+Local<Promise> Promise::catchError(Local<Function> const& onRejected) const {
     auto&& [isolate, ctx] = v8_backend::V8Helper::currentIsolateContextChecked();
 
     v8::TryCatch vtry{isolate};
-    auto         maybe = val->Catch(ctx, ValueHelper::unwrap(onRejected));
+    auto         maybe = impl_.As<v8::Promise>()->Catch(ctx, ValueHelper::unwrap(onRejected).As<v8::Function>());
     if (maybe.IsEmpty()) {
         v8_backend::V8Helper::rethrowException(vtry);
     }
@@ -301,14 +307,14 @@ Local<Object> Arguments::thiz() const {
     if (!hasThiz()) {
         throw Exception{"Arguments::thiz(): no thiz"};
     }
-    return Local<Object>{impl_.second.This()};
+    return ValueHelper::wrap<Object>(impl_.second.This());
 }
 
 size_t Arguments::length() const { return static_cast<size_t>(impl_.second.Length()); }
 
 Local<Value> Arguments::operator[](size_t index) const {
     auto value = impl_.second[static_cast<int>(index)];
-    return Local<Value>{value};
+    return ValueHelper::wrap<Value>(value);
 }
 
 

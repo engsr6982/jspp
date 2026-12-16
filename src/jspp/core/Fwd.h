@@ -68,11 +68,7 @@ enum class ExceptionType {
 
 
 // promise
-enum class PromiseState : uint8_t {
-    kPending = 0,
-    kFulfilled,
-    kRejected
-};
+enum class PromiseState : uint8_t { kPending = 0, kFulfilled, kRejected };
 
 // attribute
 enum class PropertyAttribute : uint32_t {
@@ -109,9 +105,7 @@ namespace internal {
  * Multi Backend Implementation
  */
 template <typename T>
-struct ImplType {
-    // using type = <impl>;
-};
+struct ImplType; // backend trait headers define the mapping
 
 } // namespace internal
 

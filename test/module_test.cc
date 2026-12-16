@@ -164,30 +164,30 @@ TEST_CASE("Module: Basic Exports (Class, Enum, Function, Constant)", "[module]")
         globalThis.sys = sys;
     )")));
 
-    auto sys = engine->globalThis().get(String::newString("sys")).asObject();
+    auto sys = engine->globalThis()->get(String::newString("sys"))->asObject();
 
     // Constant export
-    REQUIRE(sys.get(String::newString("VERSION")).asString().getValue() == "1.0.0");
+    REQUIRE(sys->get(String::newString("VERSION"))->asString()->getValue() == "1.0.0");
 
     // Function export
-    auto pingFunc = sys.get(String::newString("ping")).asFunction();
-    REQUIRE(pingFunc.call(sys, {}).asString().getValue() == "pong");
+    auto pingFunc = sys->get(String::newString("ping"))->asFunction();
+    REQUIRE(pingFunc->call(sys, {})->asString()->getValue() == "pong");
 
     // Overloaded function
-    auto mathOpFunc = sys.get(String::newString("mathOp")).asFunction();
-    REQUIRE(mathOpFunc.call(sys, {Number::newNumber(5)}).asNumber().getInt32() == 25);
-    REQUIRE(mathOpFunc.call(sys, {Number::newNumber(5), Number::newNumber(5)}).asNumber().getInt32() == 10);
+    auto mathOpFunc = sys->get(String::newString("mathOp"))->asFunction();
+    REQUIRE(mathOpFunc->call(sys, {Number::newNumber(5)})->asNumber()->getInt32() == 25);
+    REQUIRE(mathOpFunc->call(sys, {Number::newNumber(5), Number::newNumber(5)})->asNumber()->getInt32() == 10);
 
     // Class constructor & method export
-    auto ActorClass = sys.get(String::newString("Actor")).asFunction();
-    auto actorObj   = ActorClass.callAsConstructor({Number::newNumber(10)}).asObject();
-    auto getIdFunc  = actorObj.get(String::newString("getId")).asFunction();
-    REQUIRE(getIdFunc.call(actorObj, {}).asNumber().getInt32() == 10);
+    auto ActorClass = sys->get(String::newString("Actor"))->asFunction();
+    auto actorObj   = ActorClass->callAsConstructor({Number::newNumber(10)})->asObject();
+    auto getIdFunc  = actorObj->get(String::newString("getId"))->asFunction();
+    REQUIRE(getIdFunc->call(actorObj, {})->asNumber()->getInt32() == 10);
 
     // Enum export
-    auto StateEnum = sys.get(String::newString("State")).asObject();
-    REQUIRE(StateEnum.get(String::newString("Running")).asNumber().getInt32() == 1);
-    REQUIRE(StateEnum.get(String::newString("$name")).asString().getValue() == "State");
+    auto StateEnum = sys->get(String::newString("State"))->asObject();
+    REQUIRE(StateEnum->get(String::newString("Running"))->asNumber()->getInt32() == 1);
+    REQUIRE(StateEnum->get(String::newString("$name"))->asString()->getValue() == "State");
 }
 
 TEST_CASE("Module: Static Imports of Native Modules (ESM Syntax)", "[module]") {
@@ -212,12 +212,12 @@ TEST_CASE("Module: Static Imports of Native Modules (ESM Syntax)", "[module]") {
         };
     )")));
 
-    auto res = engine->globalThis().get(String::newString("static_test_res")).asObject();
-    REQUIRE(res.get(String::newString("ver")).asString().getValue() == "1.0.0");
-    REQUIRE(res.get(String::newString("actorId")).asNumber().getInt32() == 100);
-    REQUIRE(res.get(String::newString("state")).asNumber().getInt32() == 1);
-    REQUIRE(res.get(String::newString("pi")).asNumber().getValueAs<double>() == Catch::Approx(3.14159));
-    REQUIRE(res.get(String::newString("count")).asNumber().getInt32() == 1);
+    auto res = engine->globalThis()->get(String::newString("static_test_res"))->asObject();
+    REQUIRE(res->get(String::newString("ver"))->asString()->getValue() == "1.0.0");
+    REQUIRE(res->get(String::newString("actorId"))->asNumber()->getInt32() == 100);
+    REQUIRE(res->get(String::newString("state"))->asNumber()->getInt32() == 1);
+    REQUIRE(res->get(String::newString("pi"))->asNumber()->getValueAs<double>() == Catch::Approx(3.14159));
+    REQUIRE(res->get(String::newString("count"))->asNumber()->getInt32() == 1);
 }
 
 TEST_CASE("Module: Built-in Loader System (Relative File Imports)", "[module]") {
@@ -253,10 +253,10 @@ TEST_CASE("Module: Built-in Loader System (Relative File Imports)", "[module]") 
     // Evaluate main source with URL identity correctly parsed by relative loaders
     REQUIRE_NOTHROW(engine->evalModule(String::newString(mainCode), String::newString(dir.getFileUrl("main.js"))));
 
-    auto res = engine->globalThis().get(String::newString("loader_res")).asObject();
-    REQUIRE(res.get(String::newString("a")).asNumber().getInt32() == 100);
-    REQUIRE(res.get(String::newString("b")).asNumber().getInt32() == 300);
-    REQUIRE(res.get(String::newString("c")).asNumber().getInt32() == 350);
+    auto res = engine->globalThis()->get(String::newString("loader_res"))->asObject();
+    REQUIRE(res->get(String::newString("a"))->asNumber()->getInt32() == 100);
+    REQUIRE(res->get(String::newString("b"))->asNumber()->getInt32() == 300);
+    REQUIRE(res->get(String::newString("c"))->asNumber()->getInt32() == 350);
 }
 
 TEST_CASE("Module: Default Exports Explicit Semantics", "[module]") {
@@ -287,20 +287,20 @@ TEST_CASE("Module: Default Exports Explicit Semantics", "[module]") {
         };
     )")));
 
-    auto res = engine->globalThis().get(String::newString("def_res")).asObject();
+    auto res = engine->globalThis()->get(String::newString("def_res"))->asObject();
 
     // Constant default export evaluates purely ONCE during instantiation/import time caching
-    REQUIRE(res.get(String::newString("const1")).asNumber().getInt32() == 1);
-    REQUIRE(res.get(String::newString("const2")).asNumber().getInt32() == 1);
+    REQUIRE(res->get(String::newString("const1"))->asNumber()->getInt32() == 1);
+    REQUIRE(res->get(String::newString("const2"))->asNumber()->getInt32() == 1);
 
     // Functional default export invokes its callback every single time JS side calls it
-    REQUIRE(res.get(String::newString("func1")).asNumber().getInt32() == 2);
-    REQUIRE(res.get(String::newString("func2")).asNumber().getInt32() == 3);
+    REQUIRE(res->get(String::newString("func1"))->asNumber()->getInt32() == 2);
+    REQUIRE(res->get(String::newString("func2"))->asNumber()->getInt32() == 3);
 
     // Primitive / Constructor exports
-    REQUIRE(res.get(String::newString("literal")).asNumber().getInt32() == 42);
-    REQUIRE(res.get(String::newString("actorId")).asNumber().getInt32() == 99);
-    REQUIRE(res.get(String::newString("enumIdle")).asNumber().getInt32() == 0);
+    REQUIRE(res->get(String::newString("literal"))->asNumber()->getInt32() == 42);
+    REQUIRE(res->get(String::newString("actorId"))->asNumber()->getInt32() == 99);
+    REQUIRE(res->get(String::newString("enumIdle"))->asNumber()->getInt32() == 0);
 }
 
 TEST_CASE("Module: Namespaced Aliases", "[module]") {
@@ -333,10 +333,10 @@ TEST_CASE("Module: Namespaced Aliases", "[module]") {
         };
     )")));
 
-    auto res = engine->globalThis().get(String::newString("ns_res")).asObject();
-    REQUIRE(res.get(String::newString("id")).asNumber().getInt32() == 77);
-    REQUIRE(res.get(String::newString("idle")).asNumber().getInt32() == 0);
-    REQUIRE(res.get(String::newString("name")).asString().getValue() == "core.net.Status");
+    auto res = engine->globalThis()->get(String::newString("ns_res"))->asObject();
+    REQUIRE(res->get(String::newString("id"))->asNumber()->getInt32() == 77);
+    REQUIRE(res->get(String::newString("idle"))->asNumber()->getInt32() == 0);
+    REQUIRE(res->get(String::newString("name"))->asString()->getValue() == "core.net.Status");
 }
 
 TEST_CASE("Module: Export Static Class and Namespaced Static Class", "[module]") {
@@ -360,9 +360,9 @@ TEST_CASE("Module: Export Static Class and Namespaced Static Class", "[module]")
     )")));
 
     // 1. Verify the functionality of regular static class (MathUtils) properties and methods
-    auto res = engine->globalThis().get(String::newString("static_class_res")).asObject();
-    REQUIRE(res.get(String::newString("addRes")).asNumber().getInt32() == 30);
-    REQUIRE(res.get(String::newString("piRes")).asNumber().getValueAs<double>() == Catch::Approx(3.14159));
+    auto res = engine->globalThis()->get(String::newString("static_class_res"))->asObject();
+    REQUIRE(res->get(String::newString("addRes"))->asNumber()->getInt32() == 30);
+    REQUIRE(res->get(String::newString("piRes"))->asNumber()->getValueAs<double>() == Catch::Approx(3.14159));
 
     // 2. Verify the namespace static class (core.utils.Logger) and the side effects of method calls
     auto state = engine->getData<ModState>();
@@ -410,9 +410,10 @@ TEST_CASE("Module: Edge Cases (Concurrent Imports)", "[module]") {
         globalThis.pi_val = mod1.PI;
     )")));
 
-    REQUIRE(engine->globalThis().get(String::newString("same_ref")).asBoolean().getValue() == true);
+    REQUIRE(engine->globalThis()->get(String::newString("same_ref"))->asBoolean()->getValue() == true);
     REQUIRE(
-        engine->globalThis().get(String::newString("pi_val")).asNumber().getValueAs<double>() == Catch::Approx(3.14159)
+        engine->globalThis()->get(String::newString("pi_val"))->asNumber()->getValueAs<double>()
+        == Catch::Approx(3.14159)
     );
 }
 
@@ -468,20 +469,20 @@ TEST_CASE("Module: Dynamic Import with Top-Level Await (TLA)", "[module]") {
         EngineScope scope{engine.get()};
 
         // Check 1: The module is stuck at TLA at this point, import_finished must not be true!
-        auto premature = engine->globalThis().get(String::newString("import_resolved_prematurely"));
-        REQUIRE(premature.isBoolean());
+        auto premature = engine->globalThis()->get(String::newString("import_resolved_prematurely"));
+        REQUIRE(premature->isBoolean());
         // If this assertion fails here, it clearly proves that the engine backend has a TLA semantics-breaking bug
         // (Pending state is passed directly)
-        REQUIRE(premature.asBoolean().getValue() == false);
+        REQUIRE(premature->asBoolean()->getValue() == false);
 
-        auto finished = engine->globalThis().get(String::newString("import_finished"));
-        REQUIRE(finished.isBoolean());
-        REQUIRE(finished.asBoolean().getValue() == false);
+        auto finished = engine->globalThis()->get(String::newString("import_finished"));
+        REQUIRE(finished->isBoolean());
+        REQUIRE(finished->asBoolean()->getValue() == false);
 
         // Check 2: After confirming there are no errors, the C layer actively triggers the TLA to continue execution
-        auto resolveTla = engine->globalThis().get(String::newString("resolveTla"));
-        REQUIRE(resolveTla.isFunction());
-        resolveTla.asFunction().call(engine->globalThis());
+        auto resolveTla = engine->globalThis()->get(String::newString("resolveTla"));
+        REQUIRE(resolveTla->isFunction());
+        resolveTla->asFunction()->call(engine->globalThis());
     }
 
     // For engine backends that require manually pumping out microtasks (such as QuickJS), use macro isolation execution
@@ -495,19 +496,19 @@ TEST_CASE("Module: Dynamic Import with Top-Level Await (TLA)", "[module]") {
     {
         EngineScope scope{engine.get()};
 
-        auto err = engine->globalThis().get(String::newString("import_err"));
-        if (!err.isUndefined() && !err.isNull()) {
-            FAIL("JS Error: " << err.asString().getValue());
+        auto err = engine->globalThis()->get(String::newString("import_err"));
+        if (!err->isUndefined() && !err->isNull()) {
+            FAIL("JS Error: " << err->asString()->getValue());
         }
 
         // Check 3: Final import completed successfully, export variables extracted normally
-        auto finished2 = engine->globalThis().get(String::newString("import_finished"));
-        REQUIRE(finished2.isBoolean());
-        REQUIRE(finished2.asBoolean().getValue() == true);
+        auto finished2 = engine->globalThis()->get(String::newString("import_finished"));
+        REQUIRE(finished2->isBoolean());
+        REQUIRE(finished2->asBoolean()->getValue() == true);
 
-        auto res = engine->globalThis().get(String::newString("tla_test_res")).asObject();
-        REQUIRE(res.get(String::newString("s1")).asString().getValue() == "init");
-        REQUIRE(res.get(String::newString("s2")).asString().getValue() == "done");
+        auto res = engine->globalThis()->get(String::newString("tla_test_res"))->asObject();
+        REQUIRE(res->get(String::newString("s1"))->asString()->getValue() == "init");
+        REQUIRE(res->get(String::newString("s2"))->asString()->getValue() == "done");
     }
 }
 
@@ -556,18 +557,18 @@ TEST_CASE("Module: loadModule / evalModuleNamespace returns the module namespace
     // The returned object is the module namespace: named exports are readable,
     // the default export is the class itself
     auto ns = engine->loadModule(dir.dir / "index.js");
-    REQUIRE(ns.get(String::newString("VERSION")).asNumber().getInt32() == 2);
+    REQUIRE(ns->get(String::newString("VERSION"))->asNumber()->getInt32() == 2);
 
-    auto ctor = ns.get(String::newString("default"));
-    REQUIRE(ctor.isFunction());
-    REQUIRE(ctor.asFunction().isConstructor());
+    auto ctor = ns->get(String::newString("default"));
+    REQUIRE(ctor->isFunction());
+    REQUIRE(ctor->asFunction()->isConstructor());
 
     // The namespace holds live bindings, so the class can be instantiated from C++
-    auto inst = ctor.asFunction().callAsConstructor();
-    REQUIRE(inst.isObject());
-    REQUIRE(inst.asObject().get(String::newString("name")).asString().getValue() == "dep");
+    auto inst = ctor->asFunction()->callAsConstructor();
+    REQUIRE(inst->isObject());
+    REQUIRE(inst->asObject()->get(String::newString("name"))->asString()->getValue() == "dep");
     REQUIRE(
-        inst.asObject().get(String::newString("onLoad")).asFunction().call(inst).asString().getValue()
+        inst->asObject()->get(String::newString("onLoad"))->asFunction()->call(inst)->asString()->getValue()
         == "loaded:dep"
     );
 
@@ -576,7 +577,7 @@ TEST_CASE("Module: loadModule / evalModuleNamespace returns the module namespace
         String::newString("import { NAME } from './dep.js'; export default 'ns:' + NAME;"),
         String::newString(dir.getFileUrl("entry.js"))
     );
-    REQUIRE(ns2.get(String::newString("default")).asString().getValue() == "ns:dep");
+    REQUIRE(ns2->get(String::newString("default"))->asString()->getValue() == "ns:dep");
 
     // A module which is not settled synchronously cannot be returned as a namespace
     REQUIRE_THROWS_AS(

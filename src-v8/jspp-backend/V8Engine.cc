@@ -689,8 +689,8 @@ v8::MaybeLocal<v8::Module> V8ModuleLoader::ResolveModuleCallback(
 Local<Value> Engine::evalScript(Local<String> const& code, Local<String> const& source) {
     v8::TryCatch try_catch(isolate_);
 
-    auto v8Code   = ValueHelper::unwrap(code);
-    auto v8Source = ValueHelper::unwrap(source);
+    auto v8Code   = ValueHelper::unwrap(code).As<v8::String>();
+    auto v8Source = ValueHelper::unwrap(source).As<v8::String>();
     auto ctx      = context_.Get(isolate_);
 
     auto origin = v8::ScriptOrigin(v8Source);
@@ -733,7 +733,11 @@ Local<Value> Engine::evalModule(Local<String> const& code, Local<String> const& 
         throw std::logic_error("evalModule/registerModule is not supported in AddonMode or NoModuleLoader");
     }
     v8::Local<v8::Value> result;
-    (void)performEvalModule(ValueHelper::unwrap(code), ValueHelper::unwrap(source), result);
+    (void)performEvalModule(
+        ValueHelper::unwrap(code).As<v8::String>(),
+        ValueHelper::unwrap(source).As<v8::String>(),
+        result
+    );
     return ValueHelper::wrap<Value>(result);
 }
 Local<Object> Engine::evalModuleNamespace(Local<String> const& code, Local<String> const& source) {
@@ -741,7 +745,11 @@ Local<Object> Engine::evalModuleNamespace(Local<String> const& code, Local<Strin
         throw std::logic_error("evalModuleNamespace is not supported in AddonMode or NoModuleLoader");
     }
     v8::Local<v8::Value> result;
-    auto                 module = performEvalModule(ValueHelper::unwrap(code), ValueHelper::unwrap(source), result);
+    auto                 module = performEvalModule(
+        ValueHelper::unwrap(code).As<v8::String>(),
+        ValueHelper::unwrap(source).As<v8::String>(),
+        result
+    );
 
     // A module which is still evaluating (top-level await) has unreadable bindings
     if (result->IsPromise() && result.As<v8::Promise>()->State() == v8::Promise::kPending) {
@@ -833,7 +841,7 @@ Local<Value> Engine::performRegisterClass(ClassMeta const& meta) {
     }
 
     auto scriptClassName = String::newString(meta.name_);
-    ctor->SetClassName(ValueHelper::unwrap(scriptClassName));
+    ctor->SetClassName(ValueHelper::unwrap(scriptClassName).As<v8::String>());
     setToStringTag(ctor, meta.name_, meta.hasConstructor());
 
     buildStaticMembers(ctor, meta);
@@ -878,16 +886,16 @@ Local<Object> Engine::performRegisterEnum(EnumMeta const& meta) {
 
     auto object = Object::newObject();
     for (auto const& element : meta.entries_) {
-        object.set(String::newString(element.name_), resolveEnumValue(meta, element));
+        object->set(String::newString(element.name_), resolveEnumValue(meta, element));
     }
 
-    (void)object.defineOwnProperty(
+    (void)object->defineOwnProperty(
         String::newString(kEnumNameKey),
         String::newString(meta.name_),
         PropertyAttribute::DontEnum | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly
     );
 
-    auto v8Object = ValueHelper::unwrap(object);
+    auto v8Object = ValueHelper::unwrap(object).As<v8::Object>();
     setToStringTag(v8Object, meta.name_);
 
     registeredEnums_.emplace(meta.name_, &meta);
@@ -979,7 +987,7 @@ Local<Object> Engine::newInstance(ClassMeta const& meta, std::unique_ptr<NativeI
  * without ever being dereferenced.
  */
 InstancePayload* Engine::getInstancePayload(Local<Object> const& obj) const {
-    return asEngine()->payloadOf(ValueHelper::unwrap(obj), this);
+    return asEngine()->payloadOf(ValueHelper::unwrap(obj).As<v8::Object>(), this);
 }
 
 InstancePayload* v8_backend::V8Engine::payloadOf(v8::Local<v8::Object> obj, Engine const* engine) {
@@ -995,8 +1003,8 @@ InstancePayload* v8_backend::V8Engine::payloadOf(v8::Local<v8::Object> obj, Engi
     );
 }
 bool Engine::trySetReferenceInternal(Local<Object> const& parentObj, Local<Object> const& subObj) {
-    auto v8Parent = ValueHelper::unwrap(parentObj);
-    auto v8Child  = ValueHelper::unwrap(subObj);
+    auto v8Parent = ValueHelper::unwrap(parentObj).As<v8::Object>();
+    auto v8Child  = ValueHelper::unwrap(subObj).As<v8::Object>();
     if (v8Parent.IsEmpty() || v8Child.IsEmpty()) {
         return false;
     }
@@ -1293,7 +1301,7 @@ void V8Engine::buildInstanceMembers(v8::Local<v8::FunctionTemplate>& obj, ClassM
         );
         auto jsFunc = fn->GetFunction(ctx).ToLocalChecked();
         jsFunc->SetPrivate(ctx, tag, v8::True(isolate_)); // mark as native function
-        prototype->Set(ValueHelper::unwrap(scriptMethodName), fn, v8::PropertyAttribute::DontDelete);
+        prototype->Set(ValueHelper::unwrap(scriptMethodName).As<v8::Name>(), fn, v8::PropertyAttribute::DontDelete);
     }
 
     for (auto& prop : instanceMeta.property_) {
