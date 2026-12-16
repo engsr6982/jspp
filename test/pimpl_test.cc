@@ -15,7 +15,7 @@ using namespace jspp;
 using namespace jspp::binding;
 
 static auto PimplTargetMeta = defClass<PimplTarget>("PimplTarget")
-                                  .ctor(nullptr)  // 实例类, 但脚本不能构造
+                                  .ctor(nullptr) // 实例类, 但脚本不能构造
                                   .method("value", &PimplTarget::value)
                                   .method("setValue", &PimplTarget::setValue)
                                   .build();
@@ -43,9 +43,9 @@ TEST_CASE("pImpl type is exposed as a reference without seeing Impl") {
 
     // 这个 TU 看不到 PimplTarget::Impl, 转成 JS 包装器时不能触发
     // 任何需要完整类型的所有权操作（拷贝 / 析构）
-    engine->globalThis().set(String::newString("target"), toJs<PimplTarget&>(target));
+    engine->globalThis()->set(String::newString("target"), toJs<PimplTarget&>(target));
 
-    auto wrapper = engine->globalThis().get(String::newString("target")).asObject();
+    auto wrapper = engine->globalThis()->get(String::newString("target"))->asObject();
     auto payload = engine->getInstancePayload(wrapper);
     REQUIRE(payload != nullptr);
 
@@ -54,7 +54,7 @@ TEST_CASE("pImpl type is exposed as a reference without seeing Impl") {
     CHECK(payload->getHolder().meta() == &PimplTargetMeta);
 
     // 方法调用与写回
-    CHECK(engine->evalScript(String::newString("target.value()")).asNumber().getInt32() == 42);
+    CHECK(engine->evalScript(String::newString("target.value()"))->asNumber()->getInt32() == 42);
     engine->evalScript(String::newString("target.setValue(7)"));
     CHECK(target.value() == 7);
 

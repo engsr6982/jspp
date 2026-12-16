@@ -102,11 +102,11 @@ struct PolymorphicIdentityFixture {
 
     // Mounts a wrapper into globalThis under the given name.
     void mount(std::string const& name, Local<Value> const& value) {
-        engine->globalThis().set(String::newString(name), value.asObject());
+        engine->globalThis()->set(String::newString(name), value->asObject());
     }
 
     int readMember(std::string const& expr) {
-        return engine->evalScript(String::newString(expr)).asNumber().getInt32();
+        return engine->evalScript(String::newString(expr))->asNumber()->getInt32();
     }
 };
 
@@ -121,7 +121,7 @@ TEST_CASE_METHOD(PolymorphicIdentityFixture, "PolymorphicIdentity: kCopy downcas
 
     IdentBase&  asBase  = source;
     auto const  js      = binding::toJs(asBase, ReturnValuePolicy::kCopy, {});
-    auto const* payload = engine->getInstancePayload(js.asObject());
+    auto const* payload = engine->getInstancePayload(js->asObject());
     REQUIRE(payload != nullptr);
 
     // The element-type view resolves through the holder, so it already named the clone.
@@ -158,7 +158,7 @@ TEST_CASE_METHOD(PolymorphicIdentityFixture, "PolymorphicIdentity: kMove downcas
 
     IdentBase&  asBase  = source;
     auto const  js      = binding::toJs(asBase, ReturnValuePolicy::kMove, {});
-    auto const* payload = engine->getInstancePayload(js.asObject());
+    auto const* payload = engine->getInstancePayload(js->asObject());
     REQUIRE(payload != nullptr);
 
     // The move clone constructor builds a new object; both views must address it.
@@ -187,7 +187,7 @@ TEST_CASE_METHOD(PolymorphicIdentityFixture, "PolymorphicIdentity: kCopy without
     // wrapper holds a sliced IdentMiddle copy.
     IdentMiddle& asMiddle = leaf;
     auto const   js       = binding::toJs(asMiddle, ReturnValuePolicy::kCopy, {});
-    auto const*  payload  = engine->getInstancePayload(js.asObject());
+    auto const*  payload  = engine->getInstancePayload(js->asObject());
     REQUIRE(payload != nullptr);
 
     auto* const copyMiddle = payload->unwrap<IdentMiddle>();
@@ -221,7 +221,7 @@ TEST_CASE_METHOD(PolymorphicIdentityFixture, "PolymorphicIdentity: kMove without
     // wrapper holds a moved IdentMiddle object.
     IdentMiddle& asMiddle = leaf;
     auto const   js       = binding::toJs(asMiddle, ReturnValuePolicy::kMove, {});
-    auto const*  payload  = engine->getInstancePayload(js.asObject());
+    auto const*  payload  = engine->getInstancePayload(js->asObject());
     REQUIRE(payload != nullptr);
 
     auto* const movedMiddle = payload->unwrap<IdentMiddle>();
@@ -251,7 +251,7 @@ TEST_CASE_METHOD(PolymorphicIdentityFixture, "PolymorphicIdentity: copy view sta
 
     IdentBase&  asBase  = *heap;
     auto const  js      = binding::toJs(asBase, ReturnValuePolicy::kCopy, {});
-    auto const* payload = engine->getInstancePayload(js.asObject());
+    auto const* payload = engine->getInstancePayload(js->asObject());
     REQUIRE(payload != nullptr);
 
     mount("w", js);
@@ -278,7 +278,7 @@ TEST_CASE_METHOD(PolymorphicIdentityFixture, "PolymorphicIdentity: clone keeps i
     {
         IdentBase&  asBase  = source;
         auto const  js      = binding::toJs(asBase, ReturnValuePolicy::kReference, {});
-        auto const* payload = engine->getInstancePayload(js.asObject());
+        auto const* payload = engine->getInstancePayload(js->asObject());
         REQUIRE(payload != nullptr);
 
         auto const clone = payload->getHolder().clone();
@@ -306,7 +306,7 @@ TEST_CASE_METHOD(PolymorphicIdentityFixture, "PolymorphicIdentity: clone keeps i
     {
         IdentMiddle& asMiddle = source;
         auto const   js       = binding::toJs(asMiddle, ReturnValuePolicy::kReference, {});
-        auto const*  payload  = engine->getInstancePayload(js.asObject());
+        auto const*  payload  = engine->getInstancePayload(js->asObject());
         REQUIRE(payload != nullptr);
 
         auto const clone = payload->getHolder().clone();

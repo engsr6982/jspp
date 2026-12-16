@@ -87,7 +87,7 @@ TransientObjectScope::~TransientObjectScope() {
 
 void TransientObjectScope::track(Local<Value> const& wrapper) {
     auto& engine  = EngineScope::currentEngineChecked();
-    auto* payload = engine.getInstancePayload(wrapper.asObject());
+    auto* payload = engine.getInstancePayload(wrapper->asObject());
     if (!payload) [[unlikely]] {
         throw std::logic_error("TransientObjectScope::track requires a native instance wrapper");
     }

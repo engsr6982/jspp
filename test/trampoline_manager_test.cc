@@ -287,7 +287,7 @@ void registerAll(jspp::Engine& engine) {
 // Mounts a non-owning wrapper of a C++-owned manager into globalThis so both
 // worlds operate on the same manager object.
 void mountManager(jspp::Engine& engine, FooManager& manager) {
-    engine.globalThis().set(
+    engine.globalThis()->set(
         jspp::String::newString("openManager"), //
         jspp::Function::newFunction(
             jspp::binding::cpp_func(
@@ -306,7 +306,7 @@ void runFullGc(jspp::Engine& engine, int attempts = 12) {
 }
 
 std::string evalStr(jspp::Engine& engine, std::string const& expr) {
-    return engine.evalScript(jspp::String::newString(expr)).asString().getValue();
+    return engine.evalScript(jspp::String::newString(expr))->asString()->getValue();
 }
 
 // Script fixture shared by the cases: defines the script subclass, wires the
@@ -360,8 +360,8 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: transfer and asyn
             })();
         )"));
 
-        uidA = engine->globalThis().get(String::newString("uidA")).asNumber().getInt32();
-        uidB = engine->globalThis().get(String::newString("uidB")).asNumber().getInt32();
+        uidA = engine->globalThis()->get(String::newString("uidA"))->asNumber()->getInt32();
+        uidB = engine->globalThis()->get(String::newString("uidB"))->asNumber()->getInt32();
 
         // The manager owns both instances; the uid map keys them apart.
         REQUIRE(uidA != uidB);
@@ -487,7 +487,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: post-transfer acc
         globalThis.r3 = globalThis.foo.customInfo();
         globalThis.alive = globalThis.foo.$isDestroyed();
     )"));
-    int const uid = engine->evalScript(String::newString("globalThis.uid")).asNumber().getInt32();
+    int const uid = engine->evalScript(String::newString("globalThis.uid"))->asNumber()->getInt32();
 
     // Borrowed phase: the manager owns the instance, so reading through the wrapper is valid
     // and the call reaches the script override.
@@ -567,11 +567,11 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: non-unique_ptr ho
     engine->registerClass(kManagerMeta);
     mountManager(*engine, manager);
 
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("openSharedFoo"),
         Function::newFunction(jspp::binding::cpp_func([sf = sharedFoo]() -> std::shared_ptr<NativeFoo> { return sf; }))
     );
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("openRawFoo"),
         Function::newFunction(
             jspp::binding::cpp_func(
@@ -580,7 +580,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: non-unique_ptr ho
             )
         )
     );
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("openConstFoo"),
         Function::newFunction(
             jspp::binding::cpp_func(
@@ -734,7 +734,7 @@ TEST_CASE_METHOD(
                 return globalThis.manager.start(f);
             })();
         )"));
-        uid = engine->globalThis().get(String::newString("uid")).asNumber().getInt32();
+        uid = engine->globalThis()->get(String::newString("uid"))->asNumber()->getInt32();
         REQUIRE(uid > 0);
     }
 
@@ -796,7 +796,7 @@ TEST_CASE_METHOD(
                 return globalThis.manager.start(f);
             })();
         )"));
-        uid = engine->globalThis().get(String::newString("uid")).asNumber().getInt32();
+        uid = engine->globalThis()->get(String::newString("uid"))->asNumber()->getInt32();
         REQUIRE(uid > 0);
     }
 
@@ -845,7 +845,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: base-class fallba
                 return globalThis.manager.start(f);
             })();
         )"));
-        uid = engine->globalThis().get(String::newString("uid")).asNumber().getInt32();
+        uid = engine->globalThis()->get(String::newString("uid"))->asNumber()->getInt32();
         REQUIRE(uid > 0);
     }
 
@@ -1012,7 +1012,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: manager-held inst
         })();
     )"));
 
-    auto const uid = engine->globalThis().get(String::newString("uid")).asNumber().getInt32();
+    auto const uid = engine->globalThis()->get(String::newString("uid"))->asNumber()->getInt32();
 
     // Script entry checkpoint BEFORE collection: the IIFE leaves stale stack
     // slots pointing at the instance, and a fresh script entry overwrites
@@ -1091,7 +1091,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - post-engi
                 return globalThis.manager.start(f);
             })();
         )"));
-        uid = engine->globalThis().get(String::newString("uid")).asNumber().getInt32();
+        uid = engine->globalThis()->get(String::newString("uid"))->asNumber()->getInt32();
         REQUIRE(uid > 0);
         REQUIRE(manager.has(uid));
     }
@@ -1151,7 +1151,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - virtual c
                 return globalThis.manager.start(f);
             })();
         )"));
-        uid = engine->globalThis().get(String::newString("uid")).asNumber().getInt32();
+        uid = engine->globalThis()->get(String::newString("uid"))->asNumber()->getInt32();
         REQUIRE(uid > 0);
         REQUIRE(manager.has(uid));
     }
@@ -1190,7 +1190,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: round trip return
     mountManager(*engine, manager);
     // A reference-returning accessor: the policy keeps the fixture borrowing, which is the shape the
     // identity lookup applies to.
-    engine->globalThis().set(
+    engine->globalThis()->set(
         jspp::String::newString("refOf"), //
         jspp::Function::newFunction(
             jspp::binding::cpp_func(
@@ -1215,7 +1215,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: round trip return
         globalThis.jumped = AbstractFoo.prototype.describe.call(globalThis.back);
     )"));
 
-    int const uid = engine->evalScript(String::newString("globalThis.uid")).asNumber().getInt32();
+    int const uid = engine->evalScript(String::newString("globalThis.uid"))->asNumber()->getInt32();
     REQUIRE(uid > 0);
 
     REQUIRE(evalStr(*engine, "String(globalThis.same)") == "true");
@@ -1240,7 +1240,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: plain class gets 
 
     EngineScope scope{engine.get()};
     engine->registerClass(kNativeFooMeta);
-    engine->globalThis().set(
+    engine->globalThis()->set(
         jspp::String::newString("nativeRef"), //
         jspp::Function::newFunction(
             jspp::binding::cpp_func(
@@ -1298,6 +1298,6 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: second ownership 
         }
     )"));
     CHECK(evalStr(*engine, "globalThis.r") == "expired");
-    int const uid = engine->evalScript(String::newString("globalThis.uid")).asNumber().getInt32();
+    int const uid = engine->evalScript(String::newString("globalThis.uid"))->asNumber()->getInt32();
     CHECK_FALSE(manager.has(uid));
 }

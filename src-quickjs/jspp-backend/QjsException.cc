@@ -24,16 +24,16 @@ void QjsExceptionContext::extractMessage() const noexcept try {
         return;
     }
     auto err = error.get();
-    if (err.isObject()) {
-        auto obj        = err.asObject();
+    if (err->isObject()) {
+        auto obj        = err->asObject();
         auto messageKey = String::newString("message");
-        if (obj.has(messageKey)) {
-            auto msg = obj.get(messageKey);
-            message  = msg.toString().getValue(); // String.toString return self
+        if (obj->has(messageKey)) {
+            auto msg = obj->get(messageKey);
+            message  = msg->toString()->getValue(); // String.toString return self
             return;
         }
     }
-    message = err.toString().getValue(); // fallback
+    message = err->toString()->getValue(); // fallback
 } catch (...) {
     message = "[ERROR: Could not get exception message]";
 }
@@ -48,7 +48,7 @@ Exception::Exception(Local<String> const& message, Type type)
 : std::exception(),
   ctx_(std::make_shared<ExceptionContext>()) {
     ctx_->type    = type;
-    ctx_->message = message.getValue();
+    ctx_->message = message->getValue();
     makeException(); // null exception, make it
 }
 
@@ -72,7 +72,7 @@ std::string Exception::message() const noexcept {
 }
 
 std::string Exception::stacktrace() const noexcept try {
-    return ctx_->error.get().asObject().get(String::newString("stack")).toString().getValue();
+    return ctx_->error.get()->asObject()->get(String::newString("stack"))->toString()->getValue();
 } catch (...) {
     return "[ERROR: Could not get stacktrace]";
 }

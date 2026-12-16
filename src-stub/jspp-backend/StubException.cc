@@ -34,7 +34,7 @@ Exception::Exception(Local<String> const& message, Type type)
 : std::exception(),
   ctx_(std::make_shared<ExceptionContext>()) {
     ctx_->type    = type;
-    ctx_->message = message.getValue();
+    ctx_->message = message->getValue();
     makeException(); // null exception, make it
 }
 

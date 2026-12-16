@@ -53,11 +53,11 @@ struct BindingTestFixture {
     explicit BindingTestFixture() : engine(std::make_unique<Engine>()) {
         // mount assert
         EngineScope lock{engine.get()};
-        engine->globalThis().set(
+        engine->globalThis()->set(
             String::newString(MOUNT_FUNC_NAME),
             Function::newFunction(cpp_func(&ScriptEvalAssertContext::required))
         );
-        engine->globalThis().set(
+        engine->globalThis()->set(
             String::newString("check"),
             Function::newFunction(cpp_func(&ScriptEvalAssertContext::check))
         );
@@ -93,15 +93,15 @@ TEST_CASE_METHOD(BindingTestFixture, "Local<Function> suger api") {
 
     auto fn     = Function::newFunction([](Arguments const& arguments) -> Local<Value> {
         REQUIRE(arguments.length() == 2);
-        REQUIRE(arguments[0].isNumber());
-        REQUIRE(arguments[0].asNumber().getInt32() == 123);
-        REQUIRE(arguments[1].isString());
-        REQUIRE(arguments[1].asString().getValue() == "abc");
+        REQUIRE(arguments[0]->isNumber());
+        REQUIRE(arguments[0]->asNumber()->getInt32() == 123);
+        REQUIRE(arguments[1]->isString());
+        REQUIRE(arguments[1]->asString()->getValue() == "abc");
         return String::newString("hello world");
     });
     auto result = call(fn, {}, 123, "abc");
-    REQUIRE(result.isString());
-    REQUIRE(result.asString().getValue() == "hello world");
+    REQUIRE(result->isString());
+    REQUIRE(result->asString()->getValue() == "hello world");
 }
 
 
@@ -109,9 +109,9 @@ class StaticClass {
 public:
     static Local<Value> add(Arguments const& arguments) {
         REQUIRE(arguments.length() == 2);
-        REQUIRE(arguments[0].isNumber());
-        REQUIRE(arguments[1].isNumber());
-        return Number::newNumber(arguments[0].asNumber().getInt32() + arguments[1].asNumber().getInt32());
+        REQUIRE(arguments[0]->isNumber());
+        REQUIRE(arguments[1]->isNumber());
+        return Number::newNumber(arguments[0]->asNumber()->getInt32() + arguments[1]->asNumber()->getInt32());
     }
     static int         add2(int a, int b) { return a + b; }
     static std::string append(std::string str, std::string str2) { return str + str2; }
@@ -124,8 +124,8 @@ public:
 
     static Local<Value> getNameScript() { return String::newString(name); }
     static void         setNameScript(Local<Value> const& value) {
-        if (value.isString()) {
-            name = value.asString().getValue();
+        if (value->isString()) {
+            name = value->asString()->getValue();
         }
     }
 };
@@ -160,20 +160,20 @@ TEST_CASE_METHOD(BindingTestFixture, "Static class") {
 
     // .func
     auto result = engine->evalScript(String::newString("StaticClass.add(1, 2)"));
-    REQUIRE(result.isNumber());
-    REQUIRE(result.asNumber().getInt32() == 3);
+    REQUIRE(result->isNumber());
+    REQUIRE(result->asNumber()->getInt32() == 3);
 
     result = engine->evalScript(String::newString("StaticClass.add2(1, 2)"));
-    REQUIRE(result.isNumber());
-    REQUIRE(result.asNumber().getInt32() == 3);
+    REQUIRE(result->isNumber());
+    REQUIRE(result->asNumber()->getInt32() == 3);
 
     result = engine->evalScript(String::newString("StaticClass.append('hello', 'world')"));
-    REQUIRE(result.isString());
-    REQUIRE(result.asString().getValue() == "helloworld");
+    REQUIRE(result->isString());
+    REQUIRE(result->asString()->getValue() == "helloworld");
 
     result = engine->evalScript(String::newString("StaticClass.append('hello', 123)"));
-    REQUIRE(result.isString());
-    REQUIRE(result.asString().getValue() == "hello123");
+    REQUIRE(result->isString());
+    REQUIRE(result->asString()->getValue() == "hello123");
 
     REQUIRE_THROWS_MATCHES(
         engine->evalScript(String::newString("StaticClass.append(123, 'world')")),
@@ -332,13 +332,13 @@ TEST_CASE_METHOD(BindingTestFixture, "bind overload constructor") {
 auto CustomCtorTestMeta = defClass<SimpleClass>("CustomCtorSimpleClass")
                               .ctor([](Arguments const& arguments) -> std::unique_ptr<NativeInstance> {
                                   if (arguments.length() == 1) {
-                                      auto str = arguments[0].asString();
-                                      return factory::newNativeInstanceFor<SimpleClass>(str.getValue());
+                                      auto str = arguments[0]->asString();
+                                      return factory::newNativeInstanceFor<SimpleClass>(str->getValue());
                                   }
                                   if (arguments.length() == 2) {
-                                      auto id  = arguments[0].asNumber().getInt32();
-                                      auto str = arguments[1].asString();
-                                      return factory::newNativeInstanceFor<SimpleClass>(id, str.getValue());
+                                      auto id  = arguments[0]->asNumber()->getInt32();
+                                      auto str = arguments[1]->asString();
+                                      return factory::newNativeInstanceFor<SimpleClass>(id, str->getValue());
                                   }
                                   return nullptr;
                               })
@@ -704,7 +704,7 @@ auto IAbstractObjectMeta = defClass<IAbstractObject>("IAbstractObject")
 TEST_CASE_METHOD(BindingTestFixture, "Abstract class / Interface binding") {
     EngineScope scope{engine.get()};
     engine->registerClass(IAbstractObjectMeta);
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("getAbstract"),
         Function::newFunction(cpp_func(&getAbstractObject, ReturnValuePolicy::kReference))
     );
@@ -769,11 +769,11 @@ TEST_CASE_METHOD(BindingTestFixture, "Polymorphism & Multiple inheritance safety
     engine->registerClass(MIBase1Meta);
     engine->registerClass(MIBase2Meta);
     engine->registerClass(MIDerivedMeta);
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("getMIBase1"),
         Function::newFunction(cpp_func(&getMIBase1, ReturnValuePolicy::kReference))
     );
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("getMIBase2"),
         Function::newFunction(cpp_func(&getMIBase2, ReturnValuePolicy::kReference))
     );
@@ -827,7 +827,7 @@ TEST_CASE_METHOD(BindingTestFixture, "Return Value Policy coverage") {
     EngineScope scope{engine.get()};
     engine->registerClass(RvpObjMeta);
     engine->registerClass(RvpManagerMeta);
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("getReference"),
         Function::newFunction(cpp_func(&getReference, ReturnValuePolicy::kReference))
     );
@@ -874,7 +874,7 @@ class JSPlugin : public Plugin, public enable_trampoline {
 public:
     bool onLoad(Bootstrap const& boot) override {
         REQUIRE(getEngine() != nullptr);
-        REQUIRE_FALSE(getThis().isNullOrUndefined());
+        REQUIRE_FALSE(getThis()->isNullOrUndefined());
         JSPP_OVERRIDE(bool, Plugin, "onLoad", onLoad, std::ref(boot));
     }
 };
@@ -891,7 +891,7 @@ TEST_CASE_METHOD(BindingTestFixture, "enable_trampoline") {
     engine->registerClass(BootstrapMeta);
     engine->registerClass(JSPluginMeta);
 
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("test"), //
         Function::newFunction(cpp_func([](Plugin& plugin) {
             auto boot = Bootstrap{};
@@ -972,15 +972,15 @@ TEST_CASE_METHOD(BindingTestFixture, "Custom NativeInstance storage") {
     REQUIRE(meta != nullptr);
 
     // 1) 普通函数返回 unique_ptr<NativeInstance>：直接作为承载实例交给引擎, 不再套一层
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("makeRaw"),
         Function::newFunction(binding::cpp_func([]() -> std::unique_ptr<NativeInstance> {
             return jspp::binding::factory::newNativeInstanceFor<Bag>(Bag{7});
         }))
     );
 
-    auto raw = engine->evalScript(String::newString("makeRaw()")).asObject();
-    CHECK(raw.get(String::newString("value")).asNumber().getInt32() == 7);
+    auto raw = engine->evalScript(String::newString("makeRaw()"))->asObject();
+    CHECK(raw->get(String::newString("value"))->asNumber()->getInt32() == 7);
 
     // meta 取自实例本身, 说明没有按 "T = NativeInstance" 去找类型表
     auto rawPayload = engine->getInstancePayload(raw);
@@ -988,7 +988,7 @@ TEST_CASE_METHOD(BindingTestFixture, "Custom NativeInstance storage") {
     CHECK(rawPayload->getHolder().meta() == meta);
 
     // 2) 等价写法：自己调 Engine::newInstance(meta, 自己的实例) + 返回 Local<Object>
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("makeWeak"),
         Function::newFunction(binding::cpp_func([meta]() -> Local<Object> {
             auto& engine = EngineScope::currentEngineChecked();
@@ -997,8 +997,8 @@ TEST_CASE_METHOD(BindingTestFixture, "Custom NativeInstance storage") {
     );
 
     engine->evalScript(String::newString("globalThis.b = makeWeak();"));
-    auto b = engine->globalThis().get(String::newString("b")).asObject();
-    REQUIRE(b.get(String::newString("value")).asNumber().getInt32() == 42);
+    auto b = engine->globalThis()->get(String::newString("b"))->asObject();
+    REQUIRE(b->get(String::newString("value"))->asNumber()->getInt32() == 42);
 
     // 失效后再访问：受控异常（is_expired 由自定义存储决定），而不是读到悬垂内存
     engine->getInstancePayload(b)->getHolder().invalidate();

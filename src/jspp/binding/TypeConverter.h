@@ -216,7 +216,7 @@ struct GenericTypeConverter {
 
             // A wrapper bound by another engine is not a handle of this one.
             if (!memberWrapper && !newObject && tramp != nullptr && tramp->getEngine() == &engine) {
-                if (auto wrapper = tramp->getThis(); wrapper.isObject()) {
+                if (auto wrapper = tramp->getThis(); wrapper->isObject()) {
                     // An ownership transfer cannot be merged into the existing holder, and dropping
                     // the unique_ptr here would delete the object behind the wrapper.
                     bool const transfer = traits::is_unique_ptr_v<BaseU>
@@ -251,16 +251,16 @@ struct GenericTypeConverter {
 
         if (policy == ReturnValuePolicy::kReferenceInternal
             || policy == ReturnValuePolicy::kReferenceInternalPersistent) {
-            if (!parent.isObject()) {
+            if (!parent->isObject()) {
                 throw Exception("kReferenceInternal/kReferenceInternalPersistent requires a valid parent object");
             }
-            if (!engine.trySetReferenceInternal(parent.asObject(), jsObj)) {
+            if (!engine.trySetReferenceInternal(parent->asObject(), jsObj)) {
                 throw Exception("Failed to set reference internal");
             }
 
             // 子包装器只持有父对象内存的裸指针: 父被 invalidate() 后子必须一起失效,
             // 否则读取子会读到已释放内存。shared_ptr 成员的子自带持有权, 不受父影响。
-            auto* parentPayload = engine.getInstancePayload(parent.asObject());
+            auto* parentPayload = engine.getInstancePayload(parent->asObject());
             auto* childPayload  = engine.getInstancePayload(jsObj);
             if (parentPayload != nullptr && childPayload != nullptr && !childPayload->getHolder().is_owned()) {
                 childPayload->getHolder().linkParent(&parentPayload->getHolder());
@@ -276,13 +276,13 @@ struct GenericTypeConverter {
             if (TransientObjectScope::isActive()) {
                 auto& scope                = TransientObjectScope::currentChecked();
                 bool  derivedFromTransient = false;
-                if (parent.isObject()) {
-                    if (auto* parentPayload = engine.getInstancePayload(parent.asObject())) {
+                if (parent->isObject()) {
+                    if (auto* parentPayload = engine.getInstancePayload(parent->asObject())) {
                         derivedFromTransient = scope.contains(&parentPayload->getHolder());
                     }
                 }
-                if (!parent.isObject() || derivedFromTransient) {
-                    scope.track(jsObj.asValue());
+                if (!parent->isObject() || derivedFromTransient) {
+                    scope.track(jsObj->asValue());
                 }
             }
         }
@@ -293,7 +293,7 @@ struct GenericTypeConverter {
     template <typename U = T>
     static U* toCpp(Local<Value> const& value) {
         auto& engine  = EngineScope::currentEngineChecked();
-        auto  payload = engine.getInstancePayload(value.asObject());
+        auto  payload = engine.getInstancePayload(value->asObject());
         if (!payload) {
             throw Exception("Argument is not a native instance", ExceptionType::TypeError);
         }
@@ -311,9 +311,9 @@ template <typename T>
     requires concepts::WrapType<T>
 struct TypeConverter<Local<T>> {
     static Local<Value> toJs(Local<T> const& value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
-        return value.asValue();
+        return value->asValue();
     }
-    static Local<T> toCpp(Local<Value> const& value) { return value.as<T>(); }
+    static Local<T> toCpp(Local<Value> const& value) { return value->as<T>(); }
 };
 
 // bool <-> Boolean
@@ -322,7 +322,7 @@ struct TypeConverter<bool> {
     static Local<Boolean> toJs(bool value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
         return Boolean::newBoolean(value);
     }
-    static bool toCpp(Local<Value> const& value) { return value.asBoolean().getValue(); }
+    static bool toCpp(Local<Value> const& value) { return value->asBoolean()->getValue(); }
 };
 
 // int/uint/float/double/int64/uint64 <-> Number/BigInt
@@ -346,8 +346,8 @@ struct TypeConverter<T> {
     }
     static T toCpp(Local<Value> const& value) {
         // 热路径: 普通 Number 参数
-        if (value.isNumber()) [[likely]] {
-            double d = value.asNumber().getDouble();
+        if (value->isNumber()) [[likely]] {
+            double d = value->asNumber()->getDouble();
             if constexpr (std::is_integral_v<T>) {
                 if (!std::isfinite(d)) [[unlikely]] { // NaN / Infinity 转整型没有意义
                     throw Exception("Cannot convert NaN or Infinity to an integer type", ExceptionType::TypeError);
@@ -375,15 +375,15 @@ struct TypeConverter<T> {
             }
         }
 
-        if (value.isBigInt()) [[unlikely]] {
+        if (value->isBigInt()) [[unlikely]] {
             if constexpr (!std::is_integral_v<T>) {
                 throw Exception("BigInt cannot be converted to a floating point type", ExceptionType::TypeError);
             } else if constexpr (std::is_signed_v<T>) {
                 // 超出 int64 的 BigInt 在后端读取时就抛异常
-                return detail::narrowIntegral<T>(value.asBigInt().getInt64());
+                return detail::narrowIntegral<T>(value->asBigInt()->getInt64());
             } else {
                 // 负数与超出 uint64 的 BigInt 在后端读取时就抛异常
-                return detail::narrowIntegral<T>(value.asBigInt().getUint64());
+                return detail::narrowIntegral<T>(value->asBigInt()->getUint64());
             }
         }
 
@@ -398,7 +398,7 @@ struct TypeConverter<T> {
     static Local<String> toJs(T const& value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
         return String::newString(std::string_view{value});
     }
-    static std::string toCpp(Local<Value> const& value) { return value.asString().getValue(); } // always UTF-8
+    static std::string toCpp(Local<Value> const& value) { return value->asString()->getValue(); } // always UTF-8
 };
 
 // enum -> Number (enum value)
@@ -423,10 +423,10 @@ struct TypeConverter<T> {
     }
     static T toCpp(Local<Value> const& value) {
         if constexpr (trait::is_bool) {
-            if (value.isBoolean()) {
-                return static_cast<T>(value.asBoolean().getValue());
-            } else if (value.isNumber()) {
-                return static_cast<T>(value.asNumber().getInt32() > 0); // > 0 == true, <= 0 == false
+            if (value->isBoolean()) {
+                return static_cast<T>(value->asBoolean()->getValue());
+            } else if (value->isNumber()) {
+                return static_cast<T>(value->asNumber()->getInt32() > 0); // > 0 == true, <= 0 == false
             } else [[unlikely]] {
                 throw Exception("Cannot convert value to bool enum<T>", ExceptionType::TypeError);
             }
@@ -447,7 +447,7 @@ struct TypeConverter<std::optional<T>> {
         return Null::newNull(); // default to null
     }
     static std::optional<T> toCpp(Local<Value> const& value) {
-        if (value.isNullOrUndefined()) {
+        if (value->isNullOrUndefined()) {
             return std::nullopt;
         }
         return std::optional<T>{binding::toCpp<T>(value)};
@@ -461,17 +461,17 @@ struct TypeConverter<std::vector<T>> {
     toJs(std::vector<T> const& value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
         auto array = Array::newArray(value.size());
         for (std::size_t i = 0; i < value.size(); ++i) {
-            array.set(i, binding::toJs(value[i]));
+            array->set(i, binding::toJs(value[i]));
         }
         return array;
     }
     static std::vector<T> toCpp(Local<Value> const& value) {
-        auto array = value.asArray();
+        auto array = value->asArray();
 
         std::vector<T> result;
-        result.reserve(array.length());
-        for (std::size_t i = 0; i < array.length(); ++i) {
-            result.push_back(binding::toCpp<T>(array[i]));
+        result.reserve(array->length());
+        for (std::size_t i = 0; i < array->length(); ++i) {
+            result.push_back(binding::toCpp<T>((*array)[i]));
         }
         return result;
     }
@@ -486,19 +486,19 @@ struct TypeConverter<std::array<T, N>> {
     static Local<Value> toJs(type const& value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
         auto array = Array::newArray(N);
         for (std::size_t i = 0; i < N; ++i) {
-            array.set(i, binding::toJs(value[i]));
+            array->set(i, binding::toJs(value[i]));
         }
         return array;
     }
     static type toCpp(Local<Value> const& value) {
-        auto array = value.asArray();
-        if (array.length() != N) {
+        auto array = value->asArray();
+        if (array->length() != N) {
             throw Exception{"Invalid argument type, expected array with " + std::to_string(N) + " elements"};
         }
 
         type result;
         for (std::size_t i = 0; i < N; ++i) {
-            result[i] = binding::toCpp<T>(array[i]);
+            result[i] = binding::toCpp<T>((*array)[i]);
         }
         return result;
     }
@@ -513,18 +513,18 @@ struct TypeConverter<std::unordered_map<K, V>> {
     toJs(std::unordered_map<K, V> const& value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
         auto object = Object::newObject();
         for (auto const& [key, val] : value) {
-            object.set(String::newString(key), binding::toJs(val));
+            object->set(String::newString(key), binding::toJs(val));
         }
         return object;
     }
 
     static std::unordered_map<K, V> toCpp(Local<Value> const& value) {
-        auto object = value.asObject();
-        auto keys   = object.getOwnPropertyNames();
+        auto object = value->asObject();
+        auto keys   = object->getOwnPropertyNames();
 
         std::unordered_map<K, V> result;
         for (auto const& key : keys) {
-            result[key.getValue()] = binding::toCpp<V>(object.get(key));
+            result[key->getValue()] = binding::toCpp<V>(object->get(key));
         }
         return result;
     }
@@ -541,17 +541,17 @@ struct TypeConverter<std::unordered_set<T>> {
 
         std::size_t i = 0;
         for (auto const& elem : value) {
-            array.set(i++, binding::toJs(elem));
+            array->set(i++, binding::toJs(elem));
         }
         return array;
     }
     static type toCpp(Local<Value> const& value) {
-        auto array = value.asArray();
+        auto array = value->asArray();
 
         type result;
-        result.reserve(array.length());
-        for (std::size_t i = 0; i < array.length(); ++i) {
-            result.insert(binding::toCpp<T>(array[i]));
+        result.reserve(array->length());
+        for (std::size_t i = 0; i < array->length(); ++i) {
+            result.insert(binding::toCpp<T>((*array)[i]));
         }
         return result;
     }
@@ -602,7 +602,7 @@ struct TypeConverter<std::monostate> {
     }
 
     static std::monostate toCpp(Local<Value> const& value) {
-        if (value.isNullOrUndefined()) {
+        if (value->isNullOrUndefined()) {
             return std::monostate{};
         }
         [[unlikely]] throw Exception{"Expected null/undefined for std::monostate", Exception::Type::TypeError};
@@ -618,16 +618,16 @@ struct TypeConverter<std::pair<Ty1, Ty2>> {
     static Local<Value>
     toJs(std::pair<Ty1, Ty2> const& pair, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
         auto array = Array::newArray(2);
-        array.set(0, binding::toJs(pair.first));
-        array.set(1, binding::toJs(pair.second));
+        array->set(0, binding::toJs(pair.first));
+        array->set(1, binding::toJs(pair.second));
         return array;
     }
     static std::pair<Ty1, Ty2> toCpp(Local<Value> const& value) {
-        if (!value.isArray() || value.asArray().length() != 2) {
+        if (!value->isArray() || value->asArray()->length() != 2) {
             throw Exception{"Invalid argument type, expected array with 2 elements"};
         }
-        auto array = value.asArray();
-        return std::make_pair(binding::toCpp<Ty1>(array.get(0)), binding::toCpp<Ty2>(array.get(1)));
+        auto array = value->asArray();
+        return std::make_pair(binding::toCpp<Ty1>(array->get(0)), binding::toCpp<Ty2>(array->get(1)));
     }
 };
 
@@ -656,7 +656,7 @@ struct TypeConverter<std::function<R(Args...)>> {
         return Function::newFunction(adapter::wrapFunction(value, policy));
     }
     static Fn toCpp(Local<Value> const& value) {
-        if (value.isNullOrUndefined()) {
+        if (value->isNullOrUndefined()) {
             return {}; // null/undefined -> empty callback (std::function{})
         }
         return adapter::wrapScriptCallback<R, Args...>(value);
@@ -690,12 +690,12 @@ struct TypeConverter<std::shared_ptr<T>> {
     }
 
     static Ptr toCpp(Local<Value> const& value) {
-        if (value.isNullOrUndefined() || !value.isObject()) {
+        if (value->isNullOrUndefined() || !value->isObject()) {
             return nullptr;
         }
 
         auto& engine  = EngineScope::currentEngineChecked();
-        auto  payload = engine.getInstancePayload(value.asObject());
+        auto  payload = engine.getInstancePayload(value->asObject());
         if (payload == nullptr) [[unlikely]] {
             throw Exception("Argument is not a native instance");
         }
@@ -768,12 +768,12 @@ struct TypeConverter<std::unique_ptr<T, Deleter>> {
     }
 
     static Ptr toCpp(Local<Value> const& value) {
-        if (value.isNullOrUndefined() || !value.isObject()) {
+        if (value->isNullOrUndefined() || !value->isObject()) {
             return nullptr;
         }
 
         auto& engine  = EngineScope::currentEngineChecked();
-        auto  payload = engine.getInstancePayload(value.asObject());
+        auto  payload = engine.getInstancePayload(value->asObject());
         if (payload == nullptr) {
             throw Exception("Argument is not a native instance");
         }
@@ -826,7 +826,7 @@ struct TypeConverter<std::filesystem::path> {
     toJs(std::filesystem::path const& value, ReturnValuePolicy /* policy */, Local<Value> const& /* parent */) {
         return String::newString(value.string());
     }
-    static std::filesystem::path toCpp(Local<Value> const& value) { return {value.asString().getValue()}; }
+    static std::filesystem::path toCpp(Local<Value> const& value) { return {value->asString()->getValue()}; }
 };
 
 
@@ -972,13 +972,13 @@ inline decltype(auto) ConvertArgsToTuple(Arguments const& args, std::index_seque
 // JavaScript lambda -> std::function
 template <typename R, typename... Args>
 std::function<R(Args...)> wrapScriptCallback(Local<Value> const& value) {
-    if (!value.isFunction()) [[unlikely]] {
+    if (!value->isFunction()) [[unlikely]] {
         throw Exception("expected function", Exception::Type::TypeError);
     }
     auto& engine = EngineScope::currentEngineChecked();
 
     // 使用跟踪句柄，避免 C++ 侧拷贝 Lambda、长期持有 Global 导致引擎析构资源泄漏
-    auto safeKeep = TrackedGlobal<Function>::create(value.asFunction());
+    auto safeKeep = TrackedGlobal<Function>::create(value->asFunction());
 
     return [keep = std::move(safeKeep), engine = &engine](Args&&... args) -> R {
         EngineScope lock{engine};
@@ -999,10 +999,10 @@ std::function<R(Args...)> wrapScriptCallback(Local<Value> const& value) {
             toJs(std::forward<Args>(args), ReturnValuePolicy::kReference, Local<Value>{})...
         };
         if constexpr (std::is_void_v<R>) {
-            global.get().call({}, argv);
+            global.get()->call({}, argv);
             return;
         } else {
-            return toCpp<R>(global.get().call({}, argv));
+            return toCpp<R>(global.get()->call({}, argv));
         }
     };
 }

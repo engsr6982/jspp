@@ -48,8 +48,9 @@ struct PolymorphicTypeHook<RttiFreeOrigin> {
 namespace {
 
 // 定制点只按裸类型生效: const 修饰是另一个模板实参, 不会命中上面的显式特化
-static_assert(!std::is_same_v<jspp::binding::traits::PolymorphicTypeHook<RttiFreeOrigin const>,
-                              jspp::binding::traits::PolymorphicTypeHook<RttiFreeOrigin>>);
+static_assert(!std::is_same_v<
+              jspp::binding::traits::PolymorphicTypeHook<RttiFreeOrigin const>,
+              jspp::binding::traits::PolymorphicTypeHook<RttiFreeOrigin>>);
 static_assert(std::is_same_v<jspp::binding::traits::RawType_t<RttiFreeOrigin const>, RttiFreeOrigin>);
 
 static auto RttiFreeOriginMeta = binding::defClass<RttiFreeOrigin>("RttiFreeOrigin").ctor(nullptr).build();
@@ -96,7 +97,7 @@ TEST_CASE_METHOD(PolymorphicHookFixture, "PolymorphicTypeHook: toJs of const ref
     RttiFreeOrigin const& ref = derived;
     auto                  js  = binding::toJs(ref, ReturnValuePolicy::kReference, {});
 
-    auto payload = engine->getInstancePayload(js.asObject());
+    auto payload = engine->getInstancePayload(js->asObject());
     REQUIRE(payload != nullptr);
 
     // 承载实例的 meta 是静态类型, 不是 RTTI 下的派生类型; const 语义照样保留

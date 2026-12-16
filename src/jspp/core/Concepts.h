@@ -5,7 +5,7 @@
 #include <string_view>
 #include <type_traits>
 
-namespace jspp ::concepts {
+namespace jspp::concepts {
 
 template <typename T>
 concept NumberLike = std::is_arithmetic_v<T>;
@@ -73,5 +73,14 @@ inline constexpr bool is_global_v = HandleTraits<std::remove_cvref_t<T>>::is_glo
 
 template <typename T>
 inline constexpr bool is_weak_v = HandleTraits<std::remove_cvref_t<T>>::is_weak;
+
+/**
+ * The jspp value classes: Value subtypes excluding the handle wrappers
+ * (Local/Global/Weak). is_handle_v is checked first: its wrapper pattern
+ * match never touches derived_from, so class-template partial-specialization
+ * ordering stays usable while a wrapper class is still incomplete.
+ */
+template <typename T>
+concept ValueClass = !is_handle_v<T> && std::derived_from<T, Value>;
 
 } // namespace jspp::concepts

@@ -15,7 +15,7 @@ V8GlobalRef<T>::V8GlobalRef(Engine* engine, v8Ref ref) : ref_(std::move(ref)),
                                                          engine_(engine) {}
 template <typename T>
 V8GlobalRef<T>::V8GlobalRef(Engine* engine, Local<T> local)
-: ref_(engine->isolate(), ValueHelper::unwrap(local)),
+: ref_(engine->isolate(), ValueHelper::unwrap(local).template As<internal::V8Type_v<T>>()),
   engine_(engine) {}
 } // namespace v8_backend
 
@@ -50,12 +50,12 @@ Global<T>::~Global() {
 
 template <typename T>
 Local<T> Global<T>::get() const {
-    return Local<T>{impl.ref_.Get(impl.engine_->isolate_)};
+    return ValueHelper::wrap<T>(impl.ref_.Get(impl.engine_->isolate_));
 }
 
 template <typename T>
 Local<Value> Global<T>::getValue() const {
-    return Local<Value>{impl.ref_.Get(impl.engine_->isolate_).template As<v8::Value>()};
+    return ValueHelper::wrap<Value>(impl.ref_.Get(impl.engine_->isolate_));
 }
 
 template <typename T>
@@ -76,7 +76,7 @@ void Global<T>::reset(Local<T> const& val) {
         return;
     }
     auto& current = EngineScope::currentEngineChecked();
-    impl.ref_.Reset(current.isolate_, raw);
+    impl.ref_.Reset(current.isolate_, raw.template As<internal::V8Type_v<T>>());
     impl.engine_ = &current;
 }
 template <typename T>
@@ -122,12 +122,12 @@ Weak<T>::~Weak() {
 
 template <typename T>
 Local<T> Weak<T>::get() const {
-    return Local<T>{impl.ref_.Get(impl.engine_->isolate_)};
+    return ValueHelper::wrap<T>(impl.ref_.Get(impl.engine_->isolate_));
 }
 
 template <typename T>
 Local<Value> Weak<T>::getValue() const {
-    return Local<Value>{impl.ref_.Get(impl.engine_->isolate_).template As<v8::Value>()};
+    return ValueHelper::wrap<Value>(impl.ref_.Get(impl.engine_->isolate_));
 }
 
 template <typename T>
@@ -148,7 +148,7 @@ void Weak<T>::reset(Local<T> const& val) {
         return;
     }
     auto& current = EngineScope::currentEngineChecked();
-    impl.ref_.Reset(current.isolate_, raw);
+    impl.ref_.Reset(current.isolate_, raw.template As<internal::V8Type_v<T>>());
     impl.engine_ = &current;
     impl.markWeak();
 }

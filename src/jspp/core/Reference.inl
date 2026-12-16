@@ -7,9 +7,8 @@ namespace jspp {
 
 // Separate this function due to the order of template instantiation
 // Ensure that the handle returned by this function is visible
-template <typename T>
-    requires concepts::WrapType<T>
-Local<T> Local<Value>::as() const {
+template <concepts::WrapType T>
+Local<T> Value::as() const {
     if constexpr (std::is_same_v<T, Value>) {
         return asValue();
     } else if constexpr (std::is_same_v<T, Null>) {

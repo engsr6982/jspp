@@ -136,10 +136,10 @@ Local<Object> Engine::performRegisterEnum(EnumMeta const& meta) {
 
     auto object = Object::newObject();
     for (auto const& [name, value] : meta.entries_) {
-        object.set(String::newString(name), Number::newNumber(static_cast<double>(value)));
+        object->set(String::newString(name), Number::newNumber(static_cast<double>(value)));
     }
 
-    (void)object.defineOwnProperty(
+    (void)object->defineOwnProperty(
         String::newString(kEnumNameKey),
         String::newString(meta.name_),
         PropertyAttribute::DontEnum | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly
@@ -149,7 +149,7 @@ Local<Object> Engine::performRegisterEnum(EnumMeta const& meta) {
 
     registeredEnums_.emplace(meta.name_, &meta);
 
-    globalThis().set(String::newString(meta.name_), object);
+    globalThis()->set(String::newString(meta.name_), object);
     return object;
 }
 

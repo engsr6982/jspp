@@ -138,37 +138,37 @@ Local<Proxy> Proxy::newProxy(Local<Object> const& target, Local<Object> const& h
     throw Exception{"Not implemented"};
 }
 
-Local<Value> Local<Proxy>::target() const {
+Local<Value> Proxy::target() const {
     // TODO: please implement this
     throw Exception{"Not implemented"};
 }
 
-Local<Value> Local<Proxy>::handler() const {
+Local<Value> Proxy::handler() const {
     // TODO: please implement this
     throw Exception{"Not implemented"};
 }
 
-PromiseState Local<Promise>::state() const {
+PromiseState Promise::state() const {
     // TODO: please implement this
     throw Exception{"Not implemented"};
 }
 
-Local<Value> Local<Promise>::result() const {
+Local<Value> Promise::result() const {
     // TODO: please implement this
     throw Exception{"Not implemented"};
 }
 
-Local<Promise> Local<Promise>::then(Local<Function> const& onFulfilled, Local<Function> const& onRejected) const {
+Local<Promise> Promise::then(Local<Function> const& onFulfilled, Local<Function> const& onRejected) const {
     // TODO: please implement this
     throw Exception{"Not implemented"};
 }
 
-Local<Promise> Local<Promise>::then(Local<Function> const& onFulfilled) const {
+Local<Promise> Promise::then(Local<Function> const& onFulfilled) const {
     // TODO: please implement this
     throw Exception{"Not implemented"};
 }
 
-Local<Promise> Local<Promise>::catchError(Local<Function> const& onRejected) const {
+Local<Promise> Promise::catchError(Local<Function> const& onRejected) const {
     // TODO: please implement this
     throw Exception{"Not implemented"};
 }

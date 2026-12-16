@@ -51,7 +51,7 @@ static JSValue raw_qjs_add(JSContext* ctx, JSValueConst /*this_val*/, int /*argc
 
 
 TEST_CASE("Benchmark: C++ to JS Bridge Overhead", "[benchmark]") {
-    auto engine = std::make_unique<Engine>();
+    auto        engine = std::make_unique<Engine>();
     EngineScope scope{engine.get()};
 
     // Register jspp binding
@@ -88,7 +88,7 @@ TEST_CASE("Benchmark: C++ to JS Bridge Overhead", "[benchmark]") {
             return sum;
         })
     )");
-    auto pure_js_fn     = engine->evalScript(pure_js_script).asFunction();
+    auto pure_js_fn     = engine->evalScript(pure_js_script)->asFunction();
 
     // Raw Native Bridge
     auto raw_script = String::newString(R"(
@@ -100,7 +100,7 @@ TEST_CASE("Benchmark: C++ to JS Bridge Overhead", "[benchmark]") {
             return sum;
         })
     )");
-    auto raw_fn     = engine->evalScript(raw_script).asFunction();
+    auto raw_fn     = engine->evalScript(raw_script)->asFunction();
 
     // jspp Bridge
     auto jspp_script = String::newString(R"(
@@ -112,7 +112,7 @@ TEST_CASE("Benchmark: C++ to JS Bridge Overhead", "[benchmark]") {
             return sum;
         })
     )");
-    auto jspp_fn     = engine->evalScript(jspp_script).asFunction();
+    auto jspp_fn     = engine->evalScript(jspp_script)->asFunction();
 
 
     // =========================================================
@@ -120,14 +120,14 @@ TEST_CASE("Benchmark: C++ to JS Bridge Overhead", "[benchmark]") {
     // =========================================================
 
     BENCHMARK("Pure JavaScript loop (10,000 calls)") {
-        return pure_js_fn.call(engine->globalThis()); //
+        return pure_js_fn->call(engine->globalThis()); //
     };
 
     BENCHMARK("Raw Native Binding loop (10,000 calls)") {
-        return raw_fn.call(engine->globalThis()); //
+        return raw_fn->call(engine->globalThis()); //
     };
 
     BENCHMARK("jspp Binding loop (10,000 calls)") {
-        return jspp_fn.call(engine->globalThis()); //
+        return jspp_fn->call(engine->globalThis()); //
     };
 }

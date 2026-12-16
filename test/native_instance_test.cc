@@ -119,13 +119,13 @@ struct FactoryTestFixture {
     FactoryTestFixture() : engine(std::make_unique<Engine>()) {
         EngineScope scope{engine.get()};
         engine->registerClass(WidgetMeta);
-        engine->globalThis().set(
+        engine->globalThis()->set(
             String::newString("getWidgetRef"),
             Function::newFunction(
                 binding::cpp_func([this]() -> Widget& { return widget; }, ReturnValuePolicy::kReferencePersistent)
             )
         );
-        engine->globalThis().set(
+        engine->globalThis()->set(
             String::newString("makeWidget"),
             Function::newFunction(binding::cpp_func([](int v) -> std::unique_ptr<TrackingInstance> {
                 return std::make_unique<TrackingInstance>(&WidgetMeta, new Widget{v}, true);
@@ -142,18 +142,18 @@ TEST_CASE_METHOD(FactoryTestFixture, "NativeInstanceFactory: specialization is u
     EngineScope scope{engine.get()};
 
     // kReferencePersistent 走工厂特化 -> TrackingInstance
-    auto wrapper = engine->evalScript(String::newString("getWidgetRef()")).asObject();
+    auto wrapper = engine->evalScript(String::newString("getWidgetRef()"))->asObject();
     auto payload = engine->getInstancePayload(wrapper);
     REQUIRE(payload != nullptr);
     REQUIRE(dynamic_cast<TrackingInstance*>(&payload->getHolder()) != nullptr);
     CHECK(payload->getHolder().is_owned() == false);
 
     // 绑定在 Widget 上的成员照常可用（说明 cast() 的地址配对正确）
-    CHECK(wrapper.get(String::newString("value")).asNumber().getInt32() == 7);
-    CHECK(engine->evalScript(String::newString("getWidgetRef().getValue()")).asNumber().getInt32() == 7);
+    CHECK(wrapper->get(String::newString("value"))->asNumber()->getInt32() == 7);
+    CHECK(engine->evalScript(String::newString("getWidgetRef().getValue()"))->asNumber()->getInt32() == 7);
 
     // 其它策略走默认实现（兜底生效）-> PointerNativeInstance，接管所有权
-    auto owned        = engine->evalScript(String::newString("new Widget(11)")).asObject();
+    auto owned        = engine->evalScript(String::newString("new Widget(11)"))->asObject();
     auto ownedPayload = engine->getInstancePayload(owned);
     REQUIRE(ownedPayload != nullptr);
     CHECK(dynamic_cast<TrackingInstance*>(&ownedPayload->getHolder()) == nullptr);
@@ -166,7 +166,7 @@ TEST_CASE_METHOD(
 ) {
     EngineScope scope{engine.get()};
 
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("getWidgetConstRef"),
         Function::newFunction(
             binding::cpp_func([this]() -> Widget const& { return widget; }, ReturnValuePolicy::kReferencePersistent)
@@ -174,18 +174,18 @@ TEST_CASE_METHOD(
     );
 
     // 静态类型带 const: 修复前按 const Widget 查工厂, 落到默认实现 -> PointerNativeInstance (裸指针 holder)
-    auto wrapper = engine->evalScript(String::newString("getWidgetConstRef()")).asObject();
+    auto wrapper = engine->evalScript(String::newString("getWidgetConstRef()"))->asObject();
     auto payload = engine->getInstancePayload(wrapper);
     REQUIRE(payload != nullptr);
     CHECK(dynamic_cast<TrackingInstance*>(&payload->getHolder()) != nullptr);
-    CHECK(wrapper.get(String::newString("value")).asNumber().getInt32() == 7);
+    CHECK(wrapper->get(String::newString("value"))->asNumber()->getInt32() == 7);
 }
 
 TEST_CASE_METHOD(FactoryTestFixture, "NativeInstanceFactory: prebuilt instance is passed through") {
     EngineScope scope{engine.get()};
 
     // 函数返回 std::unique_ptr<TrackingInstance>：直接作为承载实例，不再套一层
-    auto wrapper = engine->evalScript(String::newString("makeWidget(42)")).asObject();
+    auto wrapper = engine->evalScript(String::newString("makeWidget(42)"))->asObject();
     auto payload = engine->getInstancePayload(wrapper);
     REQUIRE(payload != nullptr);
 
@@ -197,14 +197,14 @@ TEST_CASE_METHOD(FactoryTestFixture, "NativeInstanceFactory: prebuilt instance i
     CHECK(payload->getHolder().meta() == &WidgetMeta);
 
     // 成员访问照常
-    CHECK(wrapper.get(String::newString("value")).asNumber().getInt32() == 42);
+    CHECK(wrapper->get(String::newString("value"))->asNumber()->getInt32() == 42);
 
     // 返回 nullptr -> JS 侧是 null
-    engine->globalThis().set(
+    engine->globalThis()->set(
         String::newString("makeNothing"),
         Function::newFunction(binding::cpp_func([]() -> std::unique_ptr<TrackingInstance> { return nullptr; }))
     );
-    CHECK(engine->evalScript(String::newString("makeNothing() === null")).asBoolean().getValue());
+    CHECK(engine->evalScript(String::newString("makeNothing() === null"))->asBoolean()->getValue());
 }
 
 TEST_CASE_METHOD(FactoryTestFixture, "NativeInstanceFactory: raw pointer transfers ownership") {
@@ -224,8 +224,8 @@ TEST_CASE_METHOD(FactoryTestFixture, "NativeInstance: $isDestroyed reports the c
 
     // Live carriers report false, whether the instance is created from script (value carrier) or
     // returned as a prebuilt carrier.
-    CHECK(engine->evalScript(String::newString("new Widget(11).$isDestroyed() === false")).asBoolean().getValue());
-    CHECK(engine->evalScript(String::newString("makeWidget(42).$isDestroyed() === false")).asBoolean().getValue());
+    CHECK(engine->evalScript(String::newString("new Widget(11).$isDestroyed() === false"))->asBoolean()->getValue());
+    CHECK(engine->evalScript(String::newString("makeWidget(42).$isDestroyed() === false"))->asBoolean()->getValue());
 
     // A receiver that is not an instance of a registered class is rejected.
     CHECK(engine
@@ -235,8 +235,8 @@ TEST_CASE_METHOD(FactoryTestFixture, "NativeInstance: $isDestroyed reports the c
             catch (e) { return true; }
         })()
     )"))
-              .asBoolean()
-              .getValue());
+              ->asBoolean()
+              ->getValue());
 }
 
 } // namespace

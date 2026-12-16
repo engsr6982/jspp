@@ -47,8 +47,8 @@ TEST_CASE("ClassMetaBuilder: script test", "[ClassMetaBuilder]") {
     engine->registerClass(UtilsMeta);
 
     auto result = engine->evalScript(jspp::String::newString("com.example.Utils.add(1, 2)"));
-    REQUIRE(result.isNumber());
-    REQUIRE(result.asNumber().getInt32() == 3);
+    REQUIRE(result->isNumber());
+    REQUIRE(result->asNumber()->getInt32() == 3);
 }
 
 } // namespace
