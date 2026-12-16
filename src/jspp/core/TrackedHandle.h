@@ -24,8 +24,9 @@ public:
     // deferOwnRelease, otherwise the finalizer cascade re-enters this handle
     virtual void onEngineDestroy() = 0;
 
-    // Engine currently associated with this handle; nullptr after the engine
-    // destruction flow clears it
+    // Engine currently associated with this handle; nullptr once the handle
+    // is untracked, by either its own destruction or the engine destruction
+    // flow
     [[nodiscard]] Engine* getEngine() const;
 
 protected:

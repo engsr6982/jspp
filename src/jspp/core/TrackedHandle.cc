@@ -19,10 +19,12 @@ void ITrackedHandle::track(Engine* engine) {
 Engine* ITrackedHandle::getEngine() const { return engine_; }
 
 void ITrackedHandle::untrack() {
-    // The engine destruction flow clears engine_, so a handle destroyed after
-    // the engine skips here on null
+    // Clearing engine_ keeps untrack idempotent on its own guard: a repeated
+    // call, or a call after the engine destruction flow already cleared it,
+    // skips on null and getEngine() no longer reports a dropped association
     if (engine_ != nullptr) {
         engine_->removeTrackedHandle(this);
+        engine_ = nullptr;
     }
 }
 
