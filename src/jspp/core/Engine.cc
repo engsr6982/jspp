@@ -34,12 +34,11 @@ Engine::~Engine() {
             trackedHead_            = current->next_;
             if (trackedHead_) trackedHead_->prev_ = nullptr;
             current->prev_ = current->next_ = nullptr;
-            // The association is dropped and the queue destination passed as
-            // a parameter before onRelease runs, and the node is not touched
-            // afterwards: an onRelease that deletes the handle must not turn
-            // the walk into a write to freed memory
+            // The association drop and the destination parameter both
+            // precede onReset; the walk touches the node for nothing
+            // afterwards, so an onReset that deletes the handle stays safe
             current->engine_ = nullptr;
-            current->onRelease(this);
+            current->onReset(this);
         }
 
         // Run the deferred releases inside the live EngineScope: the JS values

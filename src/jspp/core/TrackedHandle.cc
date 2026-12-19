@@ -8,15 +8,15 @@ namespace jspp {
 
 ITrackedHandle::~ITrackedHandle() { untrack(); }
 
-void ITrackedHandle::release() {
+void ITrackedHandle::reset() {
     // The destination is computed per call and passed on the stack; nothing
-    // is staged on the handle, so an onRelease that returns early or destroys
+    // is staged on the handle, so an onReset that returns early or destroys
     // the handle leaves nothing to clean up
     Engine* queueEngine = nullptr;
     if (engine_ != nullptr && engine_->isDestroying()) {
         queueEngine = engine_;
     }
-    onRelease(queueEngine);
+    onReset(queueEngine);
 }
 
 void ITrackedHandle::track(Engine* engine) {

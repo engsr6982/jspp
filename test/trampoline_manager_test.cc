@@ -219,24 +219,24 @@ public:
 };
 
 // Tracked-handle probe: verifies that the tracked-handle association gets its
-// release call at engine destruction, without touching any engine API
+// reset call at engine destruction, without touching any engine API
 // afterwards.
 class TestTrackedHandle final : public jspp::ITrackedHandle {
 public:
-    void onRelease(jspp::Engine* /* queueEngine */) override { notified = true; }
+    void onReset(jspp::Engine* /* queueEngine */) override { notified = true; }
 
     void attach(jspp::Engine* engine) { track(engine); }
 
     bool notified = false;
 };
 
-// Probe for the untrack-inside-release contract: the walk drops the
-// association before onRelease, the probe untracks again on top of that, and
+// Probe for the untrack-inside-onReset contract: the walk drops the
+// association before onReset, the probe untracks again on top of that, and
 // the value still runs from the deferred queue after the walk visits every
 // handle. A sibling handle records its own call so the ordering is observable.
 class UntrackInCallbackHandle final : public jspp::ITrackedHandle {
 public:
-    void onRelease(jspp::Engine* queueEngine) override {
+    void onReset(jspp::Engine* queueEngine) override {
         order->emplace_back("callback:self");
         untrack();
         deferOrRun(queueEngine, [this] { order->emplace_back("deferred:release"); });
@@ -249,7 +249,7 @@ public:
 
 class RecordingTrackedHandle final : public jspp::ITrackedHandle {
 public:
-    void onRelease(jspp::Engine* /* queueEngine */) override { order->emplace_back("callback:sibling"); }
+    void onReset(jspp::Engine* /* queueEngine */) override { order->emplace_back("callback:sibling"); }
 
     void attach(jspp::Engine* engine) { track(engine); }
 
@@ -1147,7 +1147,7 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: child - post-engi
 }
 
 
-TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: untrack inside release keeps the value queued") {
+TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: untrack inside onReset keeps the value queued") {
     using namespace jspp;
 
     std::vector<std::string> order;
@@ -1173,12 +1173,12 @@ TEST_CASE_METHOD(TrampolineManagerFixture, "TrampolineManager: untrack inside re
     CHECK(order[2] == "deferred:release");
 
     // The engine destruction flow drops the association for both handles,
-    // including the probe that untracked inside its release call.
+    // including the probe that untracked inside its reset call.
     CHECK(self.getEngine() == nullptr);
     CHECK(sibling.getEngine() == nullptr);
 }
 
-TEST_CASE("TrackedGlobal: active release is idempotent across the engine lifetime") {
+TEST_CASE("TrackedGlobal: active reset is idempotent across the engine lifetime") {
     using namespace jspp;
 
     auto                                   engine = std::make_unique<Engine>();
@@ -1188,10 +1188,10 @@ TEST_CASE("TrackedGlobal: active release is idempotent across the engine lifetim
         handle = TrackedGlobal<Object>::create(engine->globalThis());
         CHECK(!handle->handle().isEmpty());
 
-        // Early release runs inline; repeated release stays a no-op
-        handle->release();
+        // Early reset runs inline; repeated reset stays a no-op
+        handle->reset();
         CHECK(handle->handle().isEmpty());
-        handle->release();
+        handle->reset();
         CHECK(handle->handle().isEmpty());
         // The handle object stays usable and registered after the value is gone
         CHECK(handle->getEngine() == engine.get());
@@ -1199,17 +1199,17 @@ TEST_CASE("TrackedGlobal: active release is idempotent across the engine lifetim
 
     engine.reset();
 
-    // Engine death over an already-released handle is a no-op
+    // Engine death over an already-reset handle is a no-op
     CHECK(handle->getEngine() == nullptr);
-    handle->release();
+    handle->reset();
     CHECK(handle->handle().isEmpty());
 }
 
 // Counting probe for track-reentry scenarios: the destruction walk must
-// deliver exactly one release call per engine that owns the handle.
+// deliver exactly one reset call per engine that owns the handle.
 class CountingTrackedHandle final : public jspp::ITrackedHandle {
 public:
-    void onRelease(jspp::Engine* /* queueEngine */) override { ++count; }
+    void onReset(jspp::Engine* /* queueEngine */) override { ++count; }
 
     void attach(jspp::Engine* engine) { track(engine); }
 
@@ -1254,14 +1254,14 @@ TEST_CASE("TrackedHandle: re-tracking a registered handle on another engine is a
     CHECK(handle.getEngine() == nullptr);
 }
 
-// Probe whose release destroys itself, like a value cleanup that drops the
+// Probe whose reset destroys itself, like a value cleanup that drops the
 // last owning reference. The destruction walk must not touch the handle after
-// onRelease returns, so self-destruction from onRelease is safe.
+// onReset returns, so self-destruction from onReset is safe.
 class SelfDeletingTrackedHandle final : public jspp::ITrackedHandle {
 public:
     explicit SelfDeletingTrackedHandle(int* sink) : sink_(sink) {}
 
-    void onRelease(jspp::Engine* /* queueEngine */) override {
+    void onReset(jspp::Engine* /* queueEngine */) override {
         ++*sink_;
         delete this;
     }
@@ -1272,7 +1272,7 @@ private:
     int* sink_;
 };
 
-TEST_CASE("TrackedHandle: release may destroy the handle during engine destruction") {
+TEST_CASE("TrackedHandle: reset may destroy the handle during engine destruction") {
     using namespace jspp;
 
     auto engine   = std::make_unique<Engine>();
@@ -1288,19 +1288,19 @@ TEST_CASE("TrackedHandle: release may destroy the handle during engine destructi
     CHECK(released == 1);
 }
 
-// Probe for an onRelease that returns early without releasing anything and
+// Probe for an onReset that returns early without dropping anything and
 // leaves the handle alive past the engine: the public release() after engine
 // death must stay a no-op.
 class EarlyReturnTrackedHandle final : public jspp::ITrackedHandle {
 public:
-    void onRelease(jspp::Engine* /* queueEngine */) override { earlyReturned = true; }
+    void onReset(jspp::Engine* /* queueEngine */) override { earlyReturned = true; }
 
     void attach(jspp::Engine* engine) { track(engine); }
 
     bool earlyReturned = false;
 };
 
-TEST_CASE("TrackedHandle: an early-returning onRelease leaves no state behind") {
+TEST_CASE("TrackedHandle: an early-returning onReset leaves no state behind") {
     using namespace jspp;
 
     auto                     engine = std::make_unique<Engine>();
@@ -1314,15 +1314,14 @@ TEST_CASE("TrackedHandle: an early-returning onRelease leaves no state behind") 
 
     CHECK(handle.earlyReturned);
     CHECK(handle.getEngine() == nullptr);
-    handle.release();
+    handle.reset();
 }
 
-// Probe releasing several values in one call: releaseOrRun keeps the
-// destination for every call, so each value lands on the deferred queue
-// instead of the second one running inline.
+// Probe dropping several values in one call: deferOrRun keeps the
+// destination for every call, so each value lands on the deferred queue.
 class MultiValueTrackedHandle final : public jspp::ITrackedHandle {
 public:
-    void onRelease(jspp::Engine* queueEngine) override {
+    void onReset(jspp::Engine* queueEngine) override {
         for (int i = 0; i < 3; ++i) {
             deferOrRun(queueEngine, [this, i] { order->emplace_back("deferred:" + std::to_string(i)); });
         }
@@ -1333,7 +1332,7 @@ public:
     std::vector<std::string>* order = nullptr;
 };
 
-TEST_CASE_METHOD(TrampolineManagerFixture, "TrackedHandle: deferOrRun queues every call of one onRelease") {
+TEST_CASE_METHOD(TrampolineManagerFixture, "TrackedHandle: deferOrRun queues every call of one onReset") {
     using namespace jspp;
 
     std::vector<std::string> order;
