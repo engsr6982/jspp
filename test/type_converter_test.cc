@@ -399,6 +399,29 @@ TEST_CASE("std::function accepts null/undefined as empty callback") {
     CHECK(engine->evalScript(jspp::String::newString("getForm().callback() === null"))->asBoolean()->getValue());
 }
 
+TEST_CASE("std::function callback after engine destruction throws instead of crashing") {
+    // Non-void return: the empty-handle branch throws and can be asserted
+    std::function<int(int)> cb;
+    {
+        auto              engine = std::make_unique<jspp::Engine>();
+        jspp::EngineScope enter{engine.get()};
+
+        using namespace jspp::binding;
+        auto fn = engine->evalScript(jspp::String::newString("(function (v) { return v; })"));
+        cb      = toCpp<std::function<int(int)>>(fn);
+    }
+
+    // Engine destruction empties the tracked handle; the call hits the
+    // empty-handle branch
+    bool threw = false;
+    try {
+        cb(1);
+    } catch (std::runtime_error const&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
 // 自动策略的推导模型（全部在编译期断言）
 namespace {
 

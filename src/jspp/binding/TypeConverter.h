@@ -981,17 +981,22 @@ std::function<R(Args...)> wrapScriptCallback(Local<Value> const& value) {
     auto safeKeep = TrackedGlobal<Function>::create(value->asFunction());
 
     return [keep = std::move(safeKeep), engine = &engine](Args&&... args) -> R {
-        EngineScope lock{engine};
-
-        auto& global = keep->handle();
-        if (global.isEmpty()) {
+        // Engine destruction empties the tracked handle before destroying the
+        // engine object; the engine pointer dangles afterwards, so the
+        // emptiness check precedes EngineScope construction
+        if (keep->handle().isEmpty()) {
             if constexpr (std::is_void_v<R>) {
                 return;
             } else {
-                // 当跟踪句柄失效，代表引擎可能已销毁，这里抛运行时异常
+                // An emptied tracked handle indicates the engine is already
+                // destroyed
                 throw std::runtime_error{"Engine already destroyed"};
             }
         }
+
+        EngineScope lock{engine};
+
+        auto& global = keep->handle();
 
         TransientObjectScope enter{}; // 激活瞬时作用域，避免 JS 闭包逃逸 导致UAF
 

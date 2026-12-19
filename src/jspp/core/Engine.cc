@@ -22,21 +22,24 @@ Engine::~Engine() {
     if (isDestroying()) return;
     isDestroying_ = true;
 
-    if (userData_) userData_.reset();
-
     {
         EngineScope scope(this);
+
+        // User data tears down inside the live scope, so engine-touching
+        // destructors follow the serial-access convention
+        if (userData_) userData_.reset();
 
         while (trackedHead_) {
             ITrackedHandle* current = trackedHead_;
             trackedHead_            = current->next_;
             if (trackedHead_) trackedHead_->prev_ = nullptr;
             current->prev_ = current->next_ = nullptr;
-            // The callback moves the JS value release into the deferred queue
-            // without touching the runtime; the engine pointer is cleared
-            // afterwards so a later destruction skips untrack on null
-            current->onEngineDestroy();
+            // The association is dropped and the queue destination passed as
+            // a parameter before onRelease runs, and the node is not touched
+            // afterwards: an onRelease that deletes the handle must not turn
+            // the walk into a write to freed memory
             current->engine_ = nullptr;
+            current->onRelease(this);
         }
 
         // Run the deferred releases inside the live EngineScope: the JS values
@@ -194,6 +197,9 @@ void Engine::initClassTrampoline(InstancePayload* payload, Local<Object> thiz) {
 
 void Engine::addTrackedHandle(ITrackedHandle* handle) {
     if (isDestroying_) return;
+    // A node already on the list is either linked through prev_/next_ or is
+    // the sole list node matching trackedHead_; both forms are rejected
+    if (handle->prev_ != nullptr || handle->next_ != nullptr || handle == trackedHead_) return;
     handle->next_ = trackedHead_;
     if (trackedHead_) trackedHead_->prev_ = handle;
     trackedHead_ = handle;

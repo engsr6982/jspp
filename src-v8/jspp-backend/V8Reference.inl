@@ -65,6 +65,10 @@ bool Global<T>::isEmpty() const {
 
 template <typename T>
 void Global<T>::reset() {
+    // Bare on purpose: Reset() must stay callable inside V8 first-pass weak
+    // callbacks, where creating a HandleScope or entering a context is
+    // forbidden. Scoping is the caller's decision; the destructor takes
+    // EngineScope itself
     impl.ref_.Reset();
     impl.engine_ = nullptr;
 }
@@ -137,6 +141,10 @@ bool Weak<T>::isEmpty() const {
 
 template <typename T>
 void Weak<T>::reset() {
+    // Bare on purpose: Reset() must stay callable inside V8 first-pass weak
+    // callbacks, where creating a HandleScope or entering a context is
+    // forbidden. Scoping is the caller's decision; the destructor takes
+    // EngineScope itself
     impl.ref_.Reset();
     impl.engine_ = nullptr;
 }

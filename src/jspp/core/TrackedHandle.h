@@ -1,5 +1,6 @@
 #pragma once
 #include "Concepts.h"
+#include "EngineScope.h"
 #include "Reference.h"
 
 #include <functional>
@@ -9,6 +10,43 @@ namespace jspp {
 
 class Engine;
 
+/**
+ * @brief Base for handles that register with an Engine so the value they own
+ *        is released safely when the engine dies.
+ *
+ * Lifecycle model:
+ *
+ * 1. Creation. A handle is constructed from a Local inside a live EngineScope
+ *    and registers with that engine. Creation while the engine is being
+ *    destroyed is not registered; such a handle relies on the contract that
+ *    engine-owned handles do not outlive the Engine object.
+ * 2. Association. engine_ mirrors registration: set while the handle is on
+ *    the engine's tracked list, null otherwise. Registration is one-shot;
+ *    later track calls are no-ops. getEngine() reflects only list membership:
+ *    during engine destruction it keeps returning the engine until the walk
+ *    reaches the handle, so it does not report a dying engine on its own.
+ * 3. Release. release() drops the owned value. The queue destination is
+ *    computed per call from the association and passed to onRelease() as a
+ *    parameter: no per-call state lives on the handle, so onRelease may
+ *    return early, call deferOrRun any number of times, or destroy the
+ *    handle. The engine destruction walk clears the association, passes
+ *    itself as the destination, and touches the handle for nothing
+ *    afterwards. While the engine is being destroyed the value moves onto the
+ *    engine's deferred-release queue, which drains inside a live EngineScope
+ *    after the walk has visited every handle, so a finalizer cascade cannot
+ *    re-enter a handle whose call is still on the stack. Otherwise the value
+ *    is released inline. release() is idempotent: after it returns the handle
+ *    holds no value, and later release calls, the engine-destruction call and
+ *    destruction are all no-ops. An association that was dropped before the
+ *    call (by untrack or by the walk) releases inline with no destination.
+ * 4. Destruction. The destructor unregisters the handle. A handle destroyed
+ *    after its engine holds no value and no registration, so both steps are
+ *    no-ops.
+ *
+ * Threading: all calls follow the EngineScope serial-access convention. The
+ * tracked list is mutated under it, and release() enters it as needed while
+ * the engine is alive.
+ */
 class ITrackedHandle {
     friend class Engine;
 
@@ -19,22 +57,41 @@ class ITrackedHandle {
 public:
     virtual ~ITrackedHandle();
 
-    // Called when the engine dies. Implementations must not touch the engine
-    // runtime: move the JS values into the engine's deferred queue via
-    // deferOwnRelease, otherwise the finalizer cascade re-enters this handle
-    virtual void onEngineDestroy() = 0;
+    /**
+     * @brief Drops the value this handle owns.
+     *
+     * Called by the engine destruction walk; the owner may call it at any
+     * time to release early. Idempotent in every state: inline while the
+     * engine is alive, queued while the engine is being destroyed, no-op
+     * once the value is gone or the engine is dead.
+     */
+    void release();
 
-    // Engine currently associated with this handle; nullptr once the handle
-    // is untracked, by either its own destruction or the engine destruction
-    // flow
+    // Engine currently associated with this handle; non-null while the handle
+    // is registered on the engine's tracked list, nullptr once untracked by
+    // its own destruction or the engine destruction flow. It does not report
+    // a dying engine: during engine destruction it keeps returning the engine
+    // until the walk unregisters the handle
     [[nodiscard]] Engine* getEngine() const;
 
 protected:
+    // Drops the owned value. queueEngine is the engine whose deferred-release
+    // queue receives the value, or null for an inline release; the walk
+    // passes itself, the public release() derives it from the association
+    virtual void onRelease(Engine* queueEngine) = 0;
+
+    // Runs fn inline when queueEngine is null, otherwise queues fn on
+    // queueEngine's deferred-release queue. Stateless in the target,
+    // callable any number of times within one onRelease
+    static void deferOrRun(Engine* queueEngine, std::function<void()>&& fn);
+
+    // Registers with engine. Registration happens once; later calls are
+    // no-ops. Refused while the engine is being destroyed, leaving engine_
+    // null so later untrack and release skip on it
     void track(Engine* engine);
+
+    // Unregisters and drops the association, idempotently
     void untrack();
-    // Defers the release of this handle's JS values to the engine destruction
-    // queue, keeping this object alive during the callback
-    void deferOwnRelease(std::function<void()>&& fn);
 };
 
 
@@ -51,12 +108,6 @@ class TrackedScriptHandle final : public ITrackedHandle {
 
     T handle_;
 
-    void onEngineDestroy() override {
-        // Global/Weak are move-only; wrap them in a shared_ptr to form a
-        // copyable closure
-        deferOwnRelease([g = std::make_shared<type>(std::move(handle_))] { g->reset(); });
-    }
-
 public:
     explicit TrackedScriptHandle(Local<value_type>&& handle) {
         handle_.reset(handle);
@@ -65,6 +116,32 @@ public:
         }
     }
 
+    void onRelease(Engine* queueEngine) override {
+        if (handle_.isEmpty()) {
+            return;
+        }
+        if (queueEngine != nullptr) {
+            // Global/Weak are move-only; wrap them in a shared_ptr to form a
+            // copyable closure
+            deferOrRun(queueEngine, [g = std::make_shared<type>(std::move(handle_))] { g->reset(); });
+            return;
+        }
+        // The inline release takes the scope itself: on V8 the handle's bare
+        // reset() is callable from weak-callback contexts where a full scope
+        // is forbidden, so the scope belongs to the caller side, where the
+        // engine is known alive; a nested scope for the same engine does not
+        // re-enter
+        if (Engine* engine = getEngine()) {
+            EngineScope scope{engine};
+            handle_.reset();
+            return;
+        }
+        handle_.reset();
+    }
+
+    // Raw access to the owned handle. Reading is unrestricted; dropping the
+    // value should go through release(), which stays safe while the engine is
+    // being destroyed
     [[nodiscard]] T& handle() { return handle_; }
 
     [[nodiscard]] T& get() { return handle_; }
