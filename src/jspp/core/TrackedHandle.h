@@ -45,6 +45,14 @@ class Engine;
  *    after its engine holds no value and no registration, so both steps are
  *    no-ops.
  *
+ *    A subclass that keeps its cleanup in onReset() alone must call reset()
+ *    at the start of its own destructor body: virtual dispatch during
+ *    destruction resolves to the class whose destructor is running, so the
+ *    base destructor can never reach the override, and a handle abandoned
+ *    without reset() would leak its state. The preferred shape keeps the
+ *    state in RAII members and leaves onReset() with the release reordering
+ *    only, as TrackedScriptHandle does with its Global/Weak member.
+ *
  * Threading: all calls follow the EngineScope serial-access convention. The
  * tracked list is mutated under it, and reset() enters it as needed while
  * the engine is alive.
@@ -113,7 +121,7 @@ class TrackedScriptHandle final : public ITrackedHandle {
     T handle_;
 
 public:
-    explicit TrackedScriptHandle(Local<value_type>&& handle) {
+    explicit TrackedScriptHandle(Local<value_type> const& handle) {
         handle_.reset(handle);
         if (auto engine = handle_.engine()) {
             this->track(engine);
@@ -151,8 +159,8 @@ public:
     [[nodiscard]] T& get() { return handle_; }
 
     template <typename U = T>
-    [[nodiscard]] static std::shared_ptr<TrackedScriptHandle<U>> create(Local<value_type>&& local) {
-        return std::make_shared<TrackedScriptHandle<U>>(std::move(local));
+    [[nodiscard]] static std::shared_ptr<TrackedScriptHandle<U>> create(Local<value_type> const& local) {
+        return std::make_shared<TrackedScriptHandle<U>>(local);
     }
 };
 
